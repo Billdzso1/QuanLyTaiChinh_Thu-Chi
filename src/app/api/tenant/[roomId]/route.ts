@@ -25,7 +25,13 @@ export async function GET(
         where: { status: "ACTIVE" },
         orderBy: { signedDate: "desc" },
         take: 1,
-        include: { customer: true },
+        include: {
+          customer: true,
+          deposits: {
+            orderBy: { createdAt: "desc" },
+            take: 1,
+          },
+        },
       },
     },
   });
@@ -104,6 +110,9 @@ export async function GET(
       durationMonths: activeContract.durationMonths,
       monthlyPrice: activeContract.monthlyRent,
       depositAmount: activeContract.depositAmount,
+      invoiceUrl: activeContract.invoiceUrl || null,
+      note: activeContract.note || null,
+      collectedAmount: activeContract.deposits?.[0]?.collectedAmount ?? activeContract.depositAmount,
       customer: {
         fullName: activeContract.customer.fullName,
         phone: activeContract.customer.phone,
@@ -138,7 +147,13 @@ export async function POST(
         where: { status: "ACTIVE" },
         orderBy: { signedDate: "desc" },
         take: 1,
-        include: { customer: true },
+        include: {
+          customer: true,
+          deposits: {
+            orderBy: { createdAt: "desc" },
+            take: 1,
+          },
+        },
       },
     },
   });
