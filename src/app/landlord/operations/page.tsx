@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { SosVendorDirectoryPanel } from "@/components/SosVendorDirectoryPanel";
 import { formatVND, formatDate } from "@/lib/finance";
 import {
   Users,
@@ -17,6 +18,7 @@ import {
   CreditCard,
   Trash2,
   Building2,
+  Wrench,
 } from "lucide-react";
 
 interface RoomOpt {
@@ -80,7 +82,7 @@ interface OperatingExpenseItem {
 }
 
 export default function LandlordOperationsPage() {
-  const [tab, setTab] = useState<"RESIDENTS" | "RATES" | "EXPENSES" | "SUPPORT">("RESIDENTS");
+  const [tab, setTab] = useState<"RESIDENTS" | "SOS" | "RATES" | "EXPENSES" | "SUPPORT">("RESIDENTS");
   const [rooms, setRooms] = useState<RoomOpt[]>([]);
   const [properties, setProperties] = useState<PropertyOpt[]>([]);
   const [tenants, setTenants] = useState<ActiveTenantRow[]>([]);
@@ -159,6 +161,13 @@ export default function LandlordOperationsPage() {
   }
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
+      const t = sp.get("tab")?.toUpperCase();
+      if (t === "SOS" || t === "EXPENSES" || t === "RATES" || t === "SUPPORT") {
+        setTab(t);
+      }
+    }
     loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -262,6 +271,7 @@ export default function LandlordOperationsPage() {
         <div className="inline-flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-neutral-200 shadow-sm">
           {[
             { id: "RESIDENTS", label: `Cư dân & Tạm trú (${tenants.length + residents.length})`, icon: <Users className="w-4 h-4" /> },
+            { id: "SOS", label: "Thợ SOS 24/7 & Niêm yết giá", icon: <Wrench className="w-4 h-4" /> },
             { id: "RATES", label: `Bảng giá Khu nhà (${rates.length})`, icon: <Settings className="w-4 h-4" /> },
             { id: "EXPENSES", label: `Chi phí Vận hành (${expenses.length})`, icon: <Wallet className="w-4 h-4" /> },
             { id: "SUPPORT", label: "Gửi yêu cầu NDAHOME", icon: <Send className="w-4 h-4" /> },
@@ -283,6 +293,8 @@ export default function LandlordOperationsPage() {
           <div className="p-10 text-center text-sm text-neutral-500 bg-white rounded-3xl border border-neutral-200">
             Đang tải dữ liệu...
           </div>
+        ) : tab === "SOS" ? (
+          <SosVendorDirectoryPanel mode="LANDLORD_OPS" canManageVendors onDispatched={loadAll} />
         ) : tab === "RESIDENTS" ? (
           <div className="space-y-6">
             {/* Primary Tenants from Active Contracts */}

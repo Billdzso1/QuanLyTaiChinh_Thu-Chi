@@ -270,3 +270,149 @@ export function parsePayrollItems(
   }
   return items;
 }
+
+export interface MeterScanResult {
+  reading: number | null;
+  rawText: string;
+  candidates: number[];
+}
+
+async function preprocessMeterImage(file: File): Promise<Blob | File> {
+  if (typeof window === "undefined" || typeof document === "undefined") return file;
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const targetWidth = Math.min(1600, Math.max(900, img.width * 1.6));
+        const scale = targetWidth / Math.max(1, img.width);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(img.width * scale);
+        canvas.height = Math.round(img.height * scale);
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          resolve(file);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const d = imgData.data;
+        // Tăng tương phản chữ số trên mặt kính đồng hồ điện / đồng hồ nước
+        for (let i = 0; i < d.length; i += 4) {
+          const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          const contrasted = Math.max(0, Math.min(255, (gray - 128) * 1.45 + 128));
+          d[i] = contrasted;
+          d[i + 1] = contrasted;
+          d[i + 2] = contrasted;
+        }
+        ctx.putImageData(imgData, 0, 0);
+        URL.revokeObjectURL(objectUrl);
+        canvas.toBlob(
+          (blob) => {
+            resolve(blob || file);
+          },
+          "image/png",
+          0.95
+        );
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve(file);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
+
+function extractMeterCandidates(rawText: string, meterType: "ELECTRIC" | "WATER"): number[] {
+  // Chuẩn hóa các ký tự OCR hay nhầm với chữ số trên mặt đồng hồ cơ/LCD
+  const normalized = rawText
+    .replace(/[OoQq]/g, "0")
+    .replace(/[Il|!]/g, "1")
+    .replace(/[Zz]/g, "2")
+    .replace(/[Ss]/g, "5")
+    .replace(/[Bb]/g, "8");
+
+  const maxPlausible = meterType === "ELECTRIC" ? 999999 : 99999;
+  const tokens =
+    normalized.match(/\b\d{1,7}(?:[.,]\d{1,2})?\b|\b(?:\d\s+){2,6}\d\b/g) || [];
+
+  const candidates: { val: number; score: number }[] = [];
+
+  for (const tok of tokens) {
+    const compact = tok.replace(/\s+/g, "").replace(",", ".");
+    // Loại bỏ số seri nhà sản xuất quá dài (≥8 chữ số liền) hoặc năm sản xuất (2018-2030) nếu có số khác tốt hơn
+    const integerPart = compact.split(".")[0] || "";
+    if (integerPart.length >= 8) continue;
+
+    const num = Number(compact);
+    if (!Number.isFinite(num) || num < 0 || num > maxPlausible) continue;
+
+    let score = 10;
+    // Đồng hồ điện/nước thường có số 0 đứng đầu (VD: 00245, 01582) -> ưu tiên rất cao!
+    if (/^0\d{2,6}/.test(integerPart)) score += 35;
+    // Độ dài phổ biến của chỉ số điện (3-6 chữ số) & nước (2-5 chữ số)
+    if (meterType === "ELECTRIC" && integerPart.length >= 3 && integerPart.length <= 6) score += 20;
+    if (meterType === "WATER" && integerPart.length >= 2 && integerPart.length <= 5) score += 20;
+    // Giảm điểm các con số thông số kỹ thuật chuẩn trên mặt đồng hồ (220, 230, 50, 2020..2027)
+    if ([50, 60, 220, 230, 240, 2020, 2021, 2022, 2023, 2024, 2025, 2026].includes(Math.round(num)) && !/^0/.test(integerPart)) {
+      score -= 15;
+    }
+
+    candidates.push({ val: Math.round(num), score });
+  }
+
+  candidates.sort((a, b) => b.score - a.score || b.val - a.val);
+  return Array.from(new Set(candidates.map((c) => c.val)));
+}
+
+export async function scanMeterReadingFromImage(
+  file: File,
+  meterType: "ELECTRIC" | "WATER",
+  onProgress?: (pct: number, status: string) => void
+): Promise<MeterScanResult> {
+  onProgress?.(10, "Đang xử lý độ nét mặt đồng hồ...");
+  const processed = await preprocessMeterImage(file);
+  const Tesseract = await import("tesseract.js");
+
+  onProgress?.(25, "Đang quét dãy số trên đồng hồ...");
+  let combinedText = "";
+
+  try {
+    const resDigits = await Tesseract.recognize(processed, "eng", {
+      logger: (m: { progress?: number }) => {
+        if (typeof m.progress === "number") {
+          onProgress?.(Math.round(25 + m.progress * 65), "Đang đọc chỉ số đồng hồ...");
+        }
+      },
+    });
+    combinedText = resDigits.data.text || "";
+  } catch {
+    // Fallback
+  }
+
+  let candidates = extractMeterCandidates(combinedText, meterType);
+
+  // Nếu ảnh qua xử lý tương phản chưa bắt được số, quét thêm bản ảnh màu gốc
+  if (candidates.length === 0) {
+    try {
+      onProgress?.(85, "Đang quét tăng cường lần 2...");
+      const resRaw = await Tesseract.recognize(file, "eng");
+      combinedText = `${combinedText}\n${resRaw.data.text || ""}`;
+      candidates = extractMeterCandidates(combinedText, meterType);
+    } catch {
+      // Ignore
+    }
+  }
+
+  onProgress?.(100, "Quét hoàn tất");
+  return {
+    reading: candidates.length > 0 ? candidates[0] : null,
+    rawText: combinedText.trim(),
+    candidates,
+  };
+}

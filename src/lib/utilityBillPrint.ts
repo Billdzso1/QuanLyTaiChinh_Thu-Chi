@@ -3,16 +3,31 @@ import { formatVND } from "@/lib/finance";
 export interface UtilityBillPrintData {
   monthKey: string;
   roomLabel: string;
+  propertyName?: string;
+  roomNumber?: string;
+  district?: string;
+  address?: string;
+  floor?: number;
+  area?: number;
+  landlordName?: string;
+  landlordPhone?: string;
+  tenantName?: string;
+  tenantPhone?: string;
   roomRent: number;
   oldElectric: number;
   newElectric: number;
   electricRate: number;
+  oldElectricImg?: string | null;
+  newElectricImg?: string | null;
   oldWater: number;
   newWater: number;
   waterRate: number;
+  oldWaterImg?: string | null;
+  newWaterImg?: string | null;
   serviceFee: number;
   totalAmount: number;
   isPaid: boolean;
+  note?: string;
   bankCode?: string;
   accountNo?: string;
   accountName?: string;
@@ -24,6 +39,17 @@ function esc(s: string): string {
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
+}
+
+function resolveImgSrc(url?: string | null): string {
+  if (!url) return "";
+  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:")) {
+    return url;
+  }
+  if (typeof window !== "undefined" && window.location?.origin) {
+    return `${window.location.origin}${url.startsWith("/") ? "" : "/"}${url}`;
+  }
+  return url;
 }
 
 export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
@@ -41,65 +67,109 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
     Math.round(data.totalAmount)
   )}&addInfo=${encodeURIComponent(addInfo)}&accountName=${encodeURIComponent(accountName)}`;
 
+  const oldElecSrc = resolveImgSrc(data.oldElectricImg);
+  const newElecSrc = resolveImgSrc(data.newElectricImg);
+  const oldWaterSrc = resolveImgSrc(data.oldWaterImg);
+  const newWaterSrc = resolveImgSrc(data.newWaterImg);
+
+  const hasElecPhotos = Boolean(oldElecSrc || newElecSrc);
+  const hasWaterPhotos = Boolean(oldWaterSrc || newWaterSrc);
+
+  const addressLine = [data.address, data.district].filter(Boolean).join(", ");
+  const roomSpecLine = [
+    data.roomNumber ? `Phòng ${data.roomNumber}` : data.roomLabel,
+    data.floor ? `Tầng ${data.floor}` : "",
+    data.area ? `${data.area}m²` : "",
+  ]
+    .filter(Boolean)
+    .join(" • ");
+
   return `<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <title>Phieu_Bao_Tien_Phong_${esc(data.monthKey)}</title>
+  <title>Hoa_Don_Dien_Nuoc_${esc(data.monthKey)}_${esc(data.roomLabel)}</title>
   <style>
-    @page { size: A4 portrait; margin: 14mm; }
+    @page { size: A4 portrait; margin: 11mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body { font-family: "Times New Roman", Times, serif; color: #171717; margin: 0; padding: 0; font-size: 13px; line-height: 1.5; background: #fff; }
-    .sheet { border: 2px solid #171717; outline: 3px solid #f59e0b; outline-offset: -7px; border-radius: 12px; padding: 24px 26px; }
-    .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #f59e0b; padding-bottom: 12px; margin-bottom: 16px; }
-    .title { font-size: 20px; font-weight: bold; text-transform: uppercase; margin: 0; color: #0a0a0a; }
-    .sub { font-size: 12px; color: #525252; margin-top: 2px; }
-    .badge { background: #0a0a0a; color: #facc15; padding: 4px 12px; border-radius: 999px; font-weight: bold; font-size: 11px; }
-    table { width: 100%; border-collapse: collapse; margin: 14px 0; }
-    th, td { border: 1px solid #e5e5e5; padding: 9px 12px; text-align: left; }
-    th { background: #fafafa; font-size: 12px; color: #525252; }
-    .right { text-align: right; font-weight: bold; }
-    .total-row td { background: #fffbeb; font-size: 15px; font-weight: bold; color: #b45309; border-top: 2px solid #f59e0b; }
-    .qr-box { display: flex; align-items: center; gap: 18px; border: 1.5px solid #0ea5e9; background: #f0f9ff; border-radius: 10px; padding: 14px 16px; margin-top: 16px; }
-    .qr-img { width: 130px; height: 130px; background: #fff; border-radius: 8px; padding: 4px; border: 1px solid #bae6fd; object-fit: contain; }
+    body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 0; padding: 0; font-size: 12.5px; line-height: 1.45; background: #fff; }
+    .sheet { border: 2px solid #1e1b4b; border-radius: 14px; padding: 20px 22px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid #4f46e5; padding-bottom: 12px; margin-bottom: 14px; }
+    .title { font-size: 18px; font-weight: 800; text-transform: uppercase; margin: 0; color: #1e1b4b; letter-spacing: 0.2px; }
+    .sub { font-size: 12px; color: #475569; margin-top: 3px; }
+    .badge { background: ${data.isPaid ? "#dcfce7" : "#fef3c7"}; color: ${data.isPaid ? "#166534" : "#92400e"}; border: 1px solid ${data.isPaid ? "#86efac" : "#fcd34d"}; padding: 5px 12px; border-radius: 999px; font-weight: 800; font-size: 11px; white-space: nowrap; }
+    .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .info-card { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; }
+    .info-card-title { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #4338ca; margin-bottom: 4px; letter-spacing: 0.3px; }
+    .info-row { font-size: 12px; color: #334155; margin-top: 2px; }
+    table { width: 100%; border-collapse: collapse; margin: 12px 0; }
+    th, td { border: 1px solid #cbd5e1; padding: 8px 11px; text-align: left; }
+    th { background: #1e1b4b; font-size: 11.5px; color: #e0f2fe; font-weight: 700; }
+    .right { text-align: right; font-weight: 700; }
+    .total-row td { background: #eef2ff; font-size: 14.5px; font-weight: 800; color: #312e81; border-top: 2px solid #4f46e5; }
+    .meters-section { margin-top: 14px; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px; background: #f8fafc; }
+    .meters-heading { font-size: 12px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 8px; }
+    .meter-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
+    .meter-pair:last-child { margin-bottom: 0; }
+    .meter-box { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px; text-align: center; }
+    .meter-caption { font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 6px; }
+    .meter-img { width: 100%; height: 135px; object-fit: cover; border-radius: 7px; border: 1px solid #e2e8f0; background: #f1f5f9; }
+    .meter-empty { width: 100%; height: 135px; display: flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px dashed #cbd5e1; background: #f8fafc; color: #94a3b8; font-size: 11px; }
+    .qr-box { display: flex; align-items: center; gap: 16px; border: 1.5px solid #0284c7; background: #f0f9ff; border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
+    .qr-img { width: 116px; height: 116px; background: #fff; border-radius: 8px; padding: 4px; border: 1px solid #bae6fd; object-fit: contain; }
   </style>
 </head>
 <body>
   <div class="sheet">
     <div class="header">
       <div>
-        <h1 class="title">PHIẾU BÁO TIỀN PHÒNG &amp; ĐIỆN NƯỚC</h1>
-        <div class="sub">Phòng: <strong>${esc(data.roomLabel)}</strong> • Kỳ thanh toán: <strong>${esc(data.monthKey)}</strong></div>
+        <h1 class="title">HÓA ĐƠN TIỀN PHÒNG &amp; ĐIỆN NƯỚC HÀNG THÁNG</h1>
+        <div class="sub">Khu nhà: <strong>${esc(data.propertyName || data.roomLabel)}</strong> • Kỳ chốt: <strong>Tháng ${esc(data.monthKey)}</strong></div>
       </div>
       <div class="badge">${data.isPaid ? "ĐÃ THANH TOÁN" : "CHỜ THANH TOÁN"}</div>
+    </div>
+
+    <div class="info-grid">
+      <div class="info-card">
+        <div class="info-card-title">Thông tin Phòng &amp; Tòa nhà</div>
+        <div class="info-row">Phòng: <strong>${esc(roomSpecLine)}</strong></div>
+        ${addressLine ? `<div class="info-row">Địa chỉ: <strong>${esc(addressLine)}</strong></div>` : ""}
+        ${data.tenantName ? `<div class="info-row">Khách thuê: <strong>${esc(data.tenantName)}</strong>${data.tenantPhone ? ` (${esc(data.tenantPhone)})` : ""}</div>` : ""}
+      </div>
+      <div class="info-card">
+        <div class="info-card-title">Thông tin Chủ trọ / Quản lý</div>
+        <div class="info-row">Chủ trọ: <strong>${esc(data.landlordName || "Quản lý Tòa nhà NDAHOME")}</strong></div>
+        <div class="info-row">Số điện thoại: <strong>${esc(data.landlordPhone || accountNo)}</strong></div>
+        <div class="info-row">TK nhận thanh toán: <strong>${esc(bankCode)} – ${esc(accountNo)}</strong></div>
+      </div>
     </div>
 
     <table>
       <thead>
         <tr>
-          <th>Khoản mục</th>
-          <th>Chi tiết chỉ số / Đơn giá</th>
+          <th>Khoản mục thanh toán</th>
+          <th>Chỉ số Cũ → Mới &amp; Đơn giá</th>
           <th class="right">Thành tiền</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td>1. Tiền thuê phòng tháng ${esc(data.monthKey)}</td>
-          <td>Cố định theo hợp đồng</td>
+          <td>1. Tiền thuê phòng (${esc(data.monthKey)})</td>
+          <td>Theo hợp đồng thuê phòng</td>
           <td class="right">${formatVND(data.roomRent)}</td>
         </tr>
         <tr>
-          <td>2. Tiền điện</td>
-          <td>${data.oldElectric} → ${data.newElectric} (${elecDiff} kWh × ${formatVND(data.electricRate)})</td>
+          <td>2. Tiền điện sinh hoạt</td>
+          <td>Chỉ số cũ: <strong>${data.oldElectric}</strong> → Chỉ số mới: <strong>${data.newElectric}</strong> (${elecDiff} kWh × ${formatVND(data.electricRate)}/kWh)</td>
           <td class="right">${formatVND(elecCost)}</td>
         </tr>
         <tr>
-          <td>3. Tiền nước</td>
-          <td>${data.oldWater} → ${data.newWater} (${waterDiff} m³ × ${formatVND(data.waterRate)})</td>
+          <td>3. Tiền nước sinh hoạt</td>
+          <td>Chỉ số cũ: <strong>${data.oldWater}</strong> → Chỉ số mới: <strong>${data.newWater}</strong> (${waterDiff} m³ × ${formatVND(data.waterRate)}/m³)</td>
           <td class="right">${formatVND(waterCost)}</td>
         </tr>
         <tr>
-          <td>4. Phí dịch vụ / Rác / Wifi</td>
+          <td>4. Phí dịch vụ chung (Rác, Wifi, Vệ sinh...)</td>
           <td>Trọn gói hàng tháng</td>
           <td class="right">${formatVND(data.serviceFee)}</td>
         </tr>
@@ -110,14 +180,52 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
       </tbody>
     </table>
 
+    ${data.note ? `<div style="margin:8px 0; padding:8px 12px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; font-size:12px;"><strong>Ghi chú:</strong> ${esc(data.note)}</div>` : ""}
+
+    ${
+      hasElecPhotos || hasWaterPhotos
+        ? `<div class="meters-section">
+      <div class="meters-heading">Hình ảnh chụp đồng hồ đối chiếu thực tế</div>
+      ${
+        hasElecPhotos
+          ? `<div class="meter-pair">
+        <div class="meter-box">
+          <div class="meter-caption">⚡ Đồng hồ Điện — Chỉ số CŨ: ${data.oldElectric} kWh</div>
+          ${oldElecSrc ? `<img src="${esc(oldElecSrc)}" alt="Đồng hồ điện cũ" class="meter-img" />` : `<div class="meter-empty">Chưa đính kèm ảnh chỉ số cũ</div>`}
+        </div>
+        <div class="meter-box">
+          <div class="meter-caption">⚡ Đồng hồ Điện — Chỉ số MỚI: ${data.newElectric} kWh</div>
+          ${newElecSrc ? `<img src="${esc(newElecSrc)}" alt="Đồng hồ điện mới" class="meter-img" />` : `<div class="meter-empty">Chưa đính kèm ảnh chỉ số mới</div>`}
+        </div>
+      </div>`
+          : ""
+      }
+      ${
+        hasWaterPhotos
+          ? `<div class="meter-pair">
+        <div class="meter-box">
+          <div class="meter-caption">💧 Đồng hồ Nước — Chỉ số CŨ: ${data.oldWater} m³</div>
+          ${oldWaterSrc ? `<img src="${esc(oldWaterSrc)}" alt="Đồng hồ nước cũ" class="meter-img" />` : `<div class="meter-empty">Chưa đính kèm ảnh chỉ số cũ</div>`}
+        </div>
+        <div class="meter-box">
+          <div class="meter-caption">💧 Đồng hồ Nước — Chỉ số MỚI: ${data.newWater} m³</div>
+          ${newWaterSrc ? `<img src="${esc(newWaterSrc)}" alt="Đồng hồ nước mới" class="meter-img" />` : `<div class="meter-empty">Chưa đính kèm ảnh chỉ số mới</div>`}
+        </div>
+      </div>`
+          : ""
+      }
+    </div>`
+        : ""
+    }
+
     <div class="qr-box">
       <img src="${qrUrl}" alt="VietQR" class="qr-img" />
-      <div style="font-size:12.5px; line-height:1.6;">
-        <div style="font-weight:bold; color:#0369a1; font-size:13.5px; margin-bottom:4px;">QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN NHANH</div>
-        <div>Ngân hàng: <strong>${esc(bankCode)}</strong> • STK: <strong>${esc(accountNo)}</strong></div>
+      <div style="font-size:12px; line-height:1.55;">
+        <div style="font-weight:800; color:#0369a1; font-size:13px; margin-bottom:3px;">QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN THANH TOÁN</div>
+        <div>Ngân hàng: <strong>${esc(bankCode)}</strong> • Số tài khoản: <strong>${esc(accountNo)}</strong></div>
         <div>Chủ tài khoản: <strong>${esc(accountName)}</strong></div>
-        <div>Số tiền: <strong style="color:#047857;">${formatVND(data.totalAmount)}</strong></div>
-        <div>Nội dung CK: <strong>${esc(addInfo)}</strong></div>
+        <div>Số tiền: <strong style="color:#047857; font-size:13.5px;">${formatVND(data.totalAmount)}</strong></div>
+        <div>Nội dung chuyển khoản: <strong>${esc(addInfo)}</strong></div>
       </div>
     </div>
   </div>
@@ -151,5 +259,5 @@ export function printUtilityBillPdf(data: UtilityBillPrintData) {
     setTimeout(() => {
       if (document.body.contains(iframe)) document.body.removeChild(iframe);
     }, 3000);
-  }, 300);
+  }, 450);
 }

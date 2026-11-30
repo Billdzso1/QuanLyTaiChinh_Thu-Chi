@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
@@ -8,7 +8,21 @@ import { buildDepositReceiptHtml, printDepositReceiptPdf, DepositReceiptData } f
 import { AttachmentPreviewModal, isImageUrl } from "@/components/AttachmentPreviewModal";
 import { RoomStatusFilterSelect } from "@/components/RoomStatusFilterSelect";
 import { PaymentVerificationFields, PaymentMethodType } from "@/components/PaymentVerificationFields";
-import { Plus, Trophy, Building, Users, FileCheck2, Upload, Image as ImageIcon, X, User, Phone, Calendar, FileText, Pencil, Trash2, MapPin, ExternalLink, Search, CheckCircle2, Sparkles, CalendarPlus, Clock, Printer, MessageCircle } from "lucide-react";
+import { FloodWarningCenter, FloodAlertsPayload } from "@/components/FloodWarningCenter";
+import {
+  VehicleSafetyFilterBar,
+  FloodProfileBadge,
+  FloodProfileConfigModal,
+} from "@/components/FloodSafetyComponents";
+import {
+  FloodSafetyProfile,
+  FloodSafetyStore,
+  VehicleSafetyFilter,
+  resolveRoomFloodProfile,
+  isRoomSafeForVehicle,
+  evaluateViewingFloodRisk,
+} from "@/lib/floodSafety";
+import { Plus, Trophy, Building, Users, FileCheck2, Upload, Image as ImageIcon, X, User, Phone, Calendar, FileText, Pencil, Trash2, MapPin, ExternalLink, Search, CheckCircle2, Sparkles, CalendarPlus, Clock, Printer, MessageCircle, AlertTriangle, CloudRain } from "lucide-react";
 
 const ROOM_AMENITY_OPTIONS = [
   "Full nội thất",
@@ -246,6 +260,16 @@ export default function SalesPage() {
   const [roomPriceRange, setRoomPriceRange] = useState("ALL");
   const [roomTypeFilter, setRoomTypeFilter] = useState("ALL");
   const [roomStatusFilter, setRoomStatusFilter] = useState("ALL");
+  const [roomVehicleFilter, setRoomVehicleFilter] = useState<VehicleSafetyFilter>("ALL");
+  const [floodProfiles, setFloodProfiles] = useState<FloodSafetyStore>({ byProperty: {}, byRoom: {} });
+  const [floodAlerts, setFloodAlerts] = useState<FloodAlertsPayload | null>(null);
+  const [floodConfigTarget, setFloodConfigTarget] = useState<{
+    targetType: "PROPERTY" | "ROOM";
+    targetId: string;
+    targetTitle: string;
+    profile: FloodSafetyProfile;
+    hasRoomOverride?: boolean;
+  } | null>(null);
   const [showPropertyModal, setShowPropertyModal] = useState(false);
   const [editingPropertyId, setEditingPropertyId] = useState<string | null>(null);
   const [propertyForm, setPropertyForm] = useState({
@@ -291,11 +315,20 @@ export default function SalesPage() {
   });
 
   async function loadData() {
-    const [cRes, crmRes, meRes] = await Promise.all([
+    const [cRes, crmRes, meRes, fsRes, faRes] = await Promise.all([
       fetch("/api/sales/contracts"),
       fetch("/api/sales/crm"),
       fetch("/api/auth/me"),
+      fetch("/api/flood-safety"),
+      fetch("/api/flood-alerts"),
     ]);
+    if (fsRes.ok) {
+      const fs = await fsRes.json();
+      if (fs.profiles) setFloodProfiles(fs.profiles);
+    }
+    if (faRes.ok) {
+      setFloodAlerts(await faRes.json());
+    }
     if (meRes.ok) {
       const meData = await meRes.json();
       setCurrentUserRole(meData.user?.role || "");
@@ -782,6 +815,13 @@ export default function SalesPage() {
           </div>
         </div>
 
+        {/* Trung tâm Cảnh báo Mưa - Triều cường TP.HCM & Báo ngập khu trọ 1 chạm */}
+        <FloodWarningCenter
+          portalContext="SALES"
+          externalData={floodAlerts}
+          onDataUpdated={setFloodAlerts}
+        />
+
         {/* Tabs */}
         <div className="flex flex-wrap gap-2">
           {[
@@ -1037,11 +1077,23 @@ export default function SalesPage() {
                 roomPropertyFilter !== "ALL" ||
                 roomPriceRange !== "ALL" ||
                 roomTypeFilter !== "ALL" ||
-                roomStatusFilter !== "ALL";
+                roomStatusFilter !== "ALL" ||
+                roomVehicleFilter !== "ALL";
               const filteredRooms = crm.rooms.filter((r) => {
                 if (roomDistrict !== "ALL" && r.property.district !== roomDistrict) return false;
                 if (roomPropertyFilter !== "ALL" && r.property.id !== roomPropertyFilter) return false;
                 if (roomStatusFilter !== "ALL" && r.status !== roomStatusFilter) return false;
+                const rProfile = resolveRoomFloodProfile(
+                  floodProfiles,
+                  { id: r.id, propertyId: r.property.id, amenities: r.amenities, district: r.property.district },
+                  r.property.id
+                );
+                const activeRep = (floodAlerts?.activeReports || []).find(
+                  (rep) =>
+                    (r.property.id && rep.propertyId === r.property.id) ||
+                    rep.propertyName.toLowerCase() === r.property.name.toLowerCase()
+                );
+                if (!isRoomSafeForVehicle(rProfile, roomVehicleFilter, activeRep?.estimatedCm)) return false;
                 const rType = r.roomType || "PHONG_TRO";
                 if (roomTypeFilter !== "ALL" && rType !== roomTypeFilter) return false;
                 if (roomPriceRange === "UNDER_3M" && r.price >= 3_000_000) return false;
@@ -1082,6 +1134,7 @@ export default function SalesPage() {
                               setRoomPriceRange("ALL");
                               setRoomTypeFilter("ALL");
                               setRoomStatusFilter("ALL");
+                              setRoomVehicleFilter("ALL");
                             }}
                             className="px-3 py-1.5 rounded-lg border border-neutral-300 hover:bg-neutral-50 text-xs text-neutral-700 cursor-pointer"
                           >
@@ -1112,6 +1165,29 @@ export default function SalesPage() {
                           if (!selectedProp) return null;
                           return (
                             <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const pProf = resolveRoomFloodProfile(
+                                    floodProfiles,
+                                    {
+                                      id: `prop-${selectedProp.id}`,
+                                      propertyId: selectedProp.id,
+                                      district: selectedProp.district,
+                                    },
+                                    selectedProp.id
+                                  );
+                                  setFloodConfigTarget({
+                                    targetType: "PROPERTY",
+                                    targetId: selectedProp.id,
+                                    targetTitle: `${selectedProp.name} (${selectedProp.district})`,
+                                    profile: pProf,
+                                  });
+                                }}
+                                className="px-3 py-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                🛡️ Hồ sơ chống ngập khu vực
+                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1227,6 +1303,13 @@ export default function SalesPage() {
                         onChange={setRoomStatusFilter}
                       />
                     </div>
+
+                    <VehicleSafetyFilterBar
+                      value={roomVehicleFilter}
+                      onChange={setRoomVehicleFilter}
+                      matchedCount={filteredRooms.length}
+                      totalCount={crm.rooms.length}
+                    />
                   </div>
 
                   {(() => {
@@ -1258,8 +1341,58 @@ export default function SalesPage() {
                                 : v.reminderMinutes === 1440
                                 ? "Trước 1 ngày"
                                 : "Trước 30 phút";
+                            const floodEval = evaluateViewingFloodRisk({
+                              viewingAt: v.viewingAt,
+                              roomId: v.roomId,
+                              propertyName: v.propertyName || matchedRoom?.property.name,
+                              district: v.district,
+                              weatherList: floodAlerts?.weatherByDistrict || [],
+                              activeReports: floodAlerts?.activeReports || [],
+                              tideInfo: floodAlerts?.tideInfo || null,
+                            });
                             return (
-                              <div key={v.id} className="p-4 rounded-2xl border border-amber-200 bg-white shadow-sm space-y-3">
+                              <div
+                                key={v.id}
+                                className={`p-4 rounded-2xl border bg-white shadow-sm space-y-3 ${
+                                  floodEval.level === "CRITICAL"
+                                    ? "border-rose-400 ring-1 ring-rose-300"
+                                    : floodEval.hasWarning
+                                      ? "border-amber-300"
+                                      : "border-indigo-200/80"
+                                }`}
+                              >
+                                {floodEval.hasWarning && (
+                                  <div
+                                    className={`p-2.5 rounded-xl border text-xs flex items-start justify-between gap-2 ${
+                                      floodEval.level === "CRITICAL"
+                                        ? "bg-rose-50 border-rose-300 text-rose-900"
+                                        : floodEval.level === "WARNING"
+                                          ? "bg-amber-50 border-amber-300 text-amber-950"
+                                          : "bg-sky-50 border-sky-200 text-sky-900"
+                                    }`}
+                                  >
+                                    <div className="space-y-0.5">
+                                      <div className="font-extrabold flex items-center gap-1.5">
+                                        {floodEval.level === "WATCH" ? (
+                                          <CloudRain className="w-3.5 h-3.5 text-sky-600 shrink-0" />
+                                        ) : (
+                                          <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 animate-pulse" />
+                                        )}
+                                        <span>{floodEval.headline}</span>
+                                      </div>
+                                      <div className="text-[11px] opacity-90">{floodEval.detail}</div>
+                                    </div>
+                                    {floodEval.activeReport?.imageUrl && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setPreviewInvoiceUrl(floodEval.activeReport?.imageUrl || null)}
+                                        className="shrink-0 px-2 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-bold text-indigo-700 cursor-pointer"
+                                      >
+                                        Ảnh ngập
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
                                 {/* Top badges */}
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="px-2.5 py-0.5 rounded-md bg-neutral-950 text-white text-[11px] font-mono font-bold">
@@ -1521,6 +1654,49 @@ export default function SalesPage() {
                         </div>
                         <div className="text-xs text-neutral-500 mt-0.5">
                           {r.property.district} • Tầng {r.floor} • {r.area}m²
+                        </div>
+                        <div className="mt-2">
+                          <FloodProfileBadge
+                            compact
+                            profile={resolveRoomFloodProfile(
+                              floodProfiles,
+                              {
+                                id: r.id,
+                                propertyId: r.property.id,
+                                amenities: r.amenities,
+                                district: r.property.district,
+                              },
+                              r.property.id
+                            )}
+                            activeReport={(floodAlerts?.activeReports || []).find(
+                              (rep) =>
+                                (r.property.id && rep.propertyId === r.property.id) ||
+                                rep.propertyName.toLowerCase() === r.property.name.toLowerCase()
+                            )}
+                            onEditClick={
+                              currentUserRole === "ADMIN" || Boolean(userPermissions?.rooms?.edit)
+                                ? () => {
+                                    const prof = resolveRoomFloodProfile(
+                                      floodProfiles,
+                                      {
+                                        id: r.id,
+                                        propertyId: r.property.id,
+                                        amenities: r.amenities,
+                                        district: r.property.district,
+                                      },
+                                      r.property.id
+                                    );
+                                    setFloodConfigTarget({
+                                      targetType: "ROOM",
+                                      targetId: r.id,
+                                      targetTitle: `${r.property.name} — ${r.roomNumber}`,
+                                      profile: prof,
+                                      hasRoomOverride: Boolean(floodProfiles.byRoom[r.id]),
+                                    });
+                                  }
+                                : undefined
+                            }
+                          />
                         </div>
                         {activeContract && (
                           <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-neutral-800">
@@ -2167,6 +2343,48 @@ export default function SalesPage() {
                     <MapPin className="w-3.5 h-3.5" /> Chỉ đường Google Maps <ExternalLink className="w-3 h-3" />
                   </a>
                 </div>
+                <div className="sm:col-span-2 pt-2 border-t border-neutral-200">
+                  <FloodProfileBadge
+                    profile={resolveRoomFloodProfile(
+                      floodProfiles,
+                      {
+                        id: selectedRoom.id,
+                        propertyId: selectedRoom.property.id,
+                        amenities: selectedRoom.amenities,
+                        district: selectedRoom.property.district,
+                      },
+                      selectedRoom.property.id
+                    )}
+                    activeReport={(floodAlerts?.activeReports || []).find(
+                      (rep) =>
+                        (selectedRoom.property.id && rep.propertyId === selectedRoom.property.id) ||
+                        rep.propertyName.toLowerCase() === selectedRoom.property.name.toLowerCase()
+                    )}
+                    onEditClick={
+                      currentUserRole === "ADMIN" || Boolean(userPermissions?.rooms?.edit)
+                        ? () => {
+                            const prof = resolveRoomFloodProfile(
+                              floodProfiles,
+                              {
+                                id: selectedRoom.id,
+                                propertyId: selectedRoom.property.id,
+                                amenities: selectedRoom.amenities,
+                                district: selectedRoom.property.district,
+                              },
+                              selectedRoom.property.id
+                            );
+                            setFloodConfigTarget({
+                              targetType: "ROOM",
+                              targetId: selectedRoom.id,
+                              targetTitle: `${selectedRoom.property.name} — ${selectedRoom.roomNumber}`,
+                              profile: prof,
+                              hasRoomOverride: Boolean(floodProfiles.byRoom[selectedRoom.id]),
+                            });
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
               </div>
 
               {(selectedRoom.status === "RENTED" || selectedRoom.status === "RESERVED") && selectedRoom.contracts?.[0] ? (
@@ -2581,6 +2799,27 @@ export default function SalesPage() {
                       onChange={(e) => setViewingForm({ ...viewingForm, viewingAt: e.target.value })}
                       className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-sm bg-white"
                     />
+                    {previewRoom && (() => {
+                      const checkRisk = evaluateViewingFloodRisk({
+                        viewingAt: viewingForm.viewingAt,
+                        roomId: previewRoom.id,
+                        propertyName: previewRoom.property.name,
+                        district: previewRoom.property.district,
+                        weatherList: floodAlerts?.weatherByDistrict || [],
+                        activeReports: floodAlerts?.activeReports || [],
+                        tideInfo: floodAlerts?.tideInfo || null,
+                      });
+                      if (!checkRisk.hasWarning) return null;
+                      return (
+                        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-0.5">
+                          <div className="font-bold flex items-center gap-1.5 text-rose-700">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                            <span>{checkRisk.headline}</span>
+                          </div>
+                          <div>{checkRisk.detail}</div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* 4. Người dẫn khách (Sales Offline) */}
@@ -3492,6 +3731,18 @@ export default function SalesPage() {
           title="File PDF hóa đơn / Chứng từ minh chứng"
           onClose={() => setPreviewInvoiceUrl(null)}
         />
+        {floodConfigTarget && (
+          <FloodProfileConfigModal
+            open={Boolean(floodConfigTarget)}
+            targetType={floodConfigTarget.targetType}
+            targetId={floodConfigTarget.targetId}
+            targetTitle={floodConfigTarget.targetTitle}
+            initialProfile={floodConfigTarget.profile}
+            hasRoomOverride={floodConfigTarget.hasRoomOverride}
+            onClose={() => setFloodConfigTarget(null)}
+            onSaved={loadData}
+          />
+        )}
       </div>
     </AppShell>
   );

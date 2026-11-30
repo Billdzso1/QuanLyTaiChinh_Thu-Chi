@@ -9,14 +9,29 @@ export interface UtilityBillRecord {
   id: string;
   roomId: string;
   roomLabel: string;
+  propertyId?: string;
+  propertyName?: string;
+  roomNumber?: string;
+  district?: string;
+  address?: string;
+  floor?: number;
+  area?: number;
+  landlordName?: string;
+  landlordPhone?: string;
+  tenantName?: string;
+  tenantPhone?: string;
   monthKey: string; // YYYY-MM
   roomRent: number;
   oldElectric: number;
   newElectric: number;
   electricRate: number;
+  oldElectricImg?: string | null;
+  newElectricImg?: string | null;
   oldWater: number;
   newWater: number;
   waterRate: number;
+  oldWaterImg?: string | null;
+  newWaterImg?: string | null;
   serviceFee: number;
   totalAmount: number;
   isPaid: boolean;
@@ -132,6 +147,19 @@ export async function POST(request: Request) {
 
   if (body.type === "UTILITY") {
     const list = await readJsonArray<UtilityBillRecord>(UTILITIES_FILE);
+    const roomDb = await prisma.room.findUnique({
+      where: { id: String(body.roomId) },
+      include: {
+        property: true,
+        contracts: {
+          where: { status: { in: ["ACTIVE", "RESERVED"] } },
+          orderBy: { signedDate: "desc" },
+          take: 1,
+          include: { customer: true },
+        },
+      },
+    });
+
     const oldElectric = Number(body.oldElectric || 0);
     const newElectric = Number(body.newElectric || 0);
     const electricRate = Number(body.electricRate ?? 3800);
@@ -139,28 +167,68 @@ export async function POST(request: Request) {
     const newWater = Number(body.newWater || 0);
     const waterRate = Number(body.waterRate ?? 20000);
     const serviceFee = Number(body.serviceFee || 0);
-    const roomRent = Number(body.roomRent || 0);
+    const roomRent = Number(body.roomRent ?? roomDb?.price ?? 0);
 
     const elecCost = Math.max(0, newElectric - oldElectric) * electricRate;
     const waterCost = Math.max(0, newWater - oldWater) * waterRate;
     const totalAmount = roomRent + elecCost + waterCost + serviceFee;
 
     const recordId = `${body.roomId}_${body.monthKey}`;
+    const existingItem = list.find((x) => x.id === recordId);
+    const activeCust = roomDb?.contracts?.[0]?.customer;
+
     const record: UtilityBillRecord = {
       id: recordId,
       roomId: String(body.roomId),
-      roomLabel: String(body.roomLabel || ""),
+      roomLabel:
+        String(body.roomLabel || "").trim() ||
+        (roomDb ? `${roomDb.property.name} — ${roomDb.roomNumber}` : ""),
+      propertyId: roomDb?.propertyId || (body.propertyId ? String(body.propertyId) : undefined),
+      propertyName: roomDb?.property.name || (body.propertyName ? String(body.propertyName) : undefined),
+      roomNumber: roomDb?.roomNumber || (body.roomNumber ? String(body.roomNumber) : undefined),
+      district: roomDb?.property.district || (body.district ? String(body.district) : undefined),
+      address: roomDb?.property.address || (body.address ? String(body.address) : undefined),
+      floor: roomDb?.floor,
+      area: roomDb?.area,
+      landlordName: roomDb?.property.landlordName || (body.landlordName ? String(body.landlordName) : undefined),
+      landlordPhone: roomDb?.property.landlordPhone || (body.landlordPhone ? String(body.landlordPhone) : undefined),
+      tenantName: activeCust?.fullName || (body.tenantName ? String(body.tenantName) : undefined),
+      tenantPhone: activeCust?.phone || (body.tenantPhone ? String(body.tenantPhone) : undefined),
       monthKey: String(body.monthKey),
       roomRent,
       oldElectric,
       newElectric,
       electricRate,
+      oldElectricImg:
+        body.oldElectricImg !== undefined
+          ? body.oldElectricImg
+            ? String(body.oldElectricImg)
+            : null
+          : existingItem?.oldElectricImg || null,
+      newElectricImg:
+        body.newElectricImg !== undefined
+          ? body.newElectricImg
+            ? String(body.newElectricImg)
+            : null
+          : existingItem?.newElectricImg || null,
       oldWater,
       newWater,
       waterRate,
+      oldWaterImg:
+        body.oldWaterImg !== undefined
+          ? body.oldWaterImg
+            ? String(body.oldWaterImg)
+            : null
+          : existingItem?.oldWaterImg || null,
+      newWaterImg:
+        body.newWaterImg !== undefined
+          ? body.newWaterImg
+            ? String(body.newWaterImg)
+            : null
+          : existingItem?.newWaterImg || null,
       serviceFee,
       totalAmount,
-      isPaid: Boolean(body.isPaid),
+      isPaid: body.isPaid !== undefined ? Boolean(body.isPaid) : Boolean(existingItem?.isPaid),
       note: body.note ? String(body.note) : undefined,
       updatedAt: new Date().toISOString(),
     };
@@ -305,7 +373,9 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "LANDLORD") {
+  const denied = await requirePermission(user, "landlord", "edit");
+  if (denied) return denied;
+  if (!user || (user.role !== "LANDLORD" && user.role !== "ADMIN")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

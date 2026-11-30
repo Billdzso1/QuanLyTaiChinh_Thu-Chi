@@ -2,55 +2,141 @@
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
+import { AttachmentPreviewModal } from "@/components/AttachmentPreviewModal";
 import { buildUtilityBillHtml, printUtilityBillPdf, UtilityBillPrintData } from "@/lib/utilityBillPrint";
+import { scanMeterReadingFromImage } from "@/lib/smartScan";
 import { formatVND } from "@/lib/finance";
 import { exportToExcel } from "@/lib/export";
-import { Zap, Droplets, Download, CheckCircle2, Clock, Sparkles, Home, Receipt, Calculator, Printer, X, Settings2, AlertTriangle } from "lucide-react";
+import {
+  Zap,
+  Droplets,
+  Download,
+  CheckCircle2,
+  Clock,
+  Sparkles,
+  Home,
+  Receipt,
+  Calculator,
+  Printer,
+  X,
+  Settings2,
+  AlertTriangle,
+  ScanLine,
+  Camera,
+  User,
+  Phone,
+  MapPin,
+  History,
+  Building2,
+  Eye,
+  Pencil,
+} from "lucide-react";
+
+interface RoomContractMini {
+  status: string;
+  customer?: {
+    fullName: string;
+    phone: string;
+  };
+}
 
 interface RoomOption {
   id: string;
   propertyId: string;
   propertyName: string;
   district: string;
+  address?: string;
+  landlordName?: string;
+  landlordPhone?: string;
   roomNumber: string;
+  floor?: number;
+  area?: number;
   price: number;
   status: string;
+  contracts?: RoomContractMini[];
 }
 
 interface UtilityBill {
   id: string;
   roomId: string;
   roomLabel: string;
+  propertyId?: string;
+  propertyName?: string;
+  roomNumber?: string;
+  district?: string;
+  address?: string;
+  floor?: number;
+  area?: number;
+  landlordName?: string;
+  landlordPhone?: string;
+  tenantName?: string;
+  tenantPhone?: string;
   monthKey: string;
   roomRent: number;
   oldElectric: number;
   newElectric: number;
   electricRate: number;
+  oldElectricImg?: string | null;
+  newElectricImg?: string | null;
   oldWater: number;
   newWater: number;
   waterRate: number;
+  oldWaterImg?: string | null;
+  newWaterImg?: string | null;
   serviceFee: number;
   totalAmount: number;
   isPaid: boolean;
   note?: string;
+  updatedAt?: string;
 }
+
+type MeterSlotKey = "oldElectric" | "newElectric" | "oldWater" | "newWater";
+
+interface SlotScanState {
+  scanning: boolean;
+  progress: number;
+  statusText: string;
+  candidates: number[];
+}
+
+const INITIAL_SCAN_STATE: Record<MeterSlotKey, SlotScanState> = {
+  oldElectric: { scanning: false, progress: 0, statusText: "", candidates: [] },
+  newElectric: { scanning: false, progress: 0, statusText: "", candidates: [] },
+  oldWater: { scanning: false, progress: 0, statusText: "", candidates: [] },
+  newWater: { scanning: false, progress: 0, statusText: "", candidates: [] },
+};
 
 export default function LandlordUtilitiesPage() {
   const [rooms, setRooms] = useState<RoomOption[]>([]);
   const [utilities, setUtilities] = useState<UtilityBill[]>([]);
   const [loading, setLoading] = useState(true);
+  const [savingBill, setSavingBill] = useState(false);
+  const [saveSuccessMsg, setSaveSuccessMsg] = useState("");
+
   const [filterMonth, setFilterMonth] = useState("ALL");
   const [selectedDistrict, setSelectedDistrict] = useState("ALL");
   const [selectedPropertyId, setSelectedPropertyId] = useState("ALL");
+  const [historyRoomId, setHistoryRoomId] = useState<string>("");
+
   const [dueDay, setDueDay] = useState(5);
   const [propertyRates, setPropertyRates] = useState<
     { propertyId: string; electricRate: number; waterRate: number; serviceFee: number }[]
   >([]);
   const [showBankConfig, setShowBankConfig] = useState(false);
-  const [bankInfo, setBankInfo] = useState({ bankCode: "MB", accountNo: "0984843052", accountName: "CHU TRO NDAHOME" });
+  const [bankInfo, setBankInfo] = useState<{ bankCode: string; accountNo: string; accountName: string }>({
+    bankCode: "MB",
+    accountNo: "0984843052",
+    accountName: "CHU TRO NDAHOME",
+  });
+
   const [previewBill, setPreviewBill] = useState<UtilityBillPrintData | null>(null);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
   const [todayDay, setTodayDay] = useState(0);
   const [currentMonthKey, setCurrentMonthKey] = useState("");
+
+  const [showElecScanBoxes, setShowElecScanBoxes] = useState(true);
+  const [showWaterScanBoxes, setShowWaterScanBoxes] = useState(true);
+  const [scanStates, setScanStates] = useState<Record<MeterSlotKey, SlotScanState>>(INITIAL_SCAN_STATE);
 
   const [form, setForm] = useState({
     roomId: "",
@@ -58,9 +144,13 @@ export default function LandlordUtilitiesPage() {
     oldElectric: "0",
     newElectric: "0",
     electricRate: "3800",
+    oldElectricImg: "",
+    newElectricImg: "",
     oldWater: "0",
     newWater: "0",
     waterRate: "20000",
+    oldWaterImg: "",
+    newWaterImg: "",
     serviceFee: "150000",
     note: "",
   });
@@ -68,12 +158,15 @@ export default function LandlordUtilitiesPage() {
   async function loadData() {
     setLoading(true);
     const [landlordRes, extRes] = await Promise.all([
-      fetch("/api/landlord"),
-      fetch("/api/landlord/extras"),
+      fetch("/api/landlord", { cache: "no-store" }),
+      fetch("/api/landlord/extras", { cache: "no-store" }),
     ]);
     if (landlordRes.ok) {
       const ld = await landlordRes.json();
       setRooms(ld.rooms || []);
+      if (!historyRoomId && ld.rooms?.[0]?.id) {
+        setHistoryRoomId(ld.rooms[0].id);
+      }
     }
     if (extRes.ok) {
       const ext = await extRes.json();
@@ -84,36 +177,235 @@ export default function LandlordUtilitiesPage() {
   }
 
   useEffect(() => {
-    const now = new Date();
-    setTodayDay(now.getDate());
-    setCurrentMonthKey(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
-    loadData();
-    try {
-      const savedBank = localStorage.getItem("ndahome_landlord_vietqr_bank");
-      if (savedBank) setBankInfo(JSON.parse(savedBank));
-      const savedDue = localStorage.getItem("ndahome_landlord_due_day");
-      if (savedDue) setDueDay(Number(savedDue) || 5);
-    } catch {
-      // ignore
-    }
+    let active = true;
+    const initTimer = setTimeout(() => {
+      if (!active) return;
+      const now = new Date();
+      const mk = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      setTodayDay(now.getDate());
+      setCurrentMonthKey(mk);
+      setForm((prev) => (prev.roomId ? prev : { ...prev, monthKey: mk }));
+      try {
+        const savedBank = localStorage.getItem("ndahome_landlord_vietqr_bank");
+        if (savedBank) setBankInfo(JSON.parse(savedBank));
+        const savedDue = localStorage.getItem("ndahome_landlord_due_day");
+        if (savedDue) setDueDay(Number(savedDue) || 5);
+      } catch {
+        // ignore
+      }
+    }, 0);
+
+    Promise.all([
+      fetch("/api/landlord", { cache: "no-store" }),
+      fetch("/api/landlord/extras", { cache: "no-store" }),
+    ]).then(async ([landlordRes, extRes]) => {
+      if (!active) return;
+      if (landlordRes.ok) {
+        const ld = await landlordRes.json();
+        setRooms(ld.rooms || []);
+        if (ld.rooms?.[0]?.id) {
+          setHistoryRoomId((prev) => prev || ld.rooms[0].id);
+        }
+      }
+      if (extRes.ok) {
+        const ext = await extRes.json();
+        setUtilities(ext.utilities || []);
+        setPropertyRates(ext.propertyRates || []);
+      }
+      setLoading(false);
+    });
+    return () => {
+      active = false;
+      clearTimeout(initTimer);
+    };
   }, []);
+
+  function applyRoomSelection(rid: string, monthKeyOverride?: string) {
+    const targetMonth = monthKeyOverride || form.monthKey;
+    const r = rooms.find((item) => item.id === rid);
+    if (rid) setHistoryRoomId(rid);
+
+    const rate = r ? propertyRates.find((pr) => pr.propertyId === r.propertyId) : undefined;
+    // Kiểm tra xem tháng đang chọn đã có bản ghi chưa; nếu chưa thì lấy chỉ số mới của kỳ gần nhất làm chỉ số cũ
+    const exactMonthBill = utilities.find((u) => u.roomId === rid && u.monthKey === targetMonth);
+    const previousBills = utilities
+      .filter((u) => u.roomId === rid && u.monthKey < targetMonth)
+      .sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+    const latestPrev = previousBills[0];
+
+    if (exactMonthBill) {
+      setForm({
+        roomId: rid,
+        monthKey: targetMonth,
+        oldElectric: String(exactMonthBill.oldElectric),
+        newElectric: String(exactMonthBill.newElectric),
+        electricRate: String(exactMonthBill.electricRate),
+        oldElectricImg: exactMonthBill.oldElectricImg || "",
+        newElectricImg: exactMonthBill.newElectricImg || "",
+        oldWater: String(exactMonthBill.oldWater),
+        newWater: String(exactMonthBill.newWater),
+        waterRate: String(exactMonthBill.waterRate),
+        oldWaterImg: exactMonthBill.oldWaterImg || "",
+        newWaterImg: exactMonthBill.newWaterImg || "",
+        serviceFee: String(exactMonthBill.serviceFee),
+        note: exactMonthBill.note || "",
+      });
+    } else {
+      setForm((prev) => ({
+        ...prev,
+        roomId: rid,
+        monthKey: targetMonth,
+        oldElectric: latestPrev ? String(latestPrev.newElectric) : "0",
+        newElectric: latestPrev ? String(latestPrev.newElectric) : "0",
+        oldElectricImg: latestPrev?.newElectricImg || "",
+        newElectricImg: "",
+        oldWater: latestPrev ? String(latestPrev.newWater) : "0",
+        newWater: latestPrev ? String(latestPrev.newWater) : "0",
+        oldWaterImg: latestPrev?.newWaterImg || "",
+        newWaterImg: "",
+        electricRate: rate ? String(rate.electricRate) : prev.electricRate,
+        waterRate: rate ? String(rate.waterRate) : prev.waterRate,
+        serviceFee: rate ? String(rate.serviceFee) : prev.serviceFee,
+        note: "",
+      }));
+    }
+    setScanStates(INITIAL_SCAN_STATE);
+  }
+
+  async function handleMeterImageScan(
+    slot: MeterSlotKey,
+    meterType: "ELECTRIC" | "WATER",
+    e: React.ChangeEvent<HTMLInputElement>
+  ) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    e.target.value = "";
+
+    const imgField = `${slot}Img` as
+      | "oldElectricImg"
+      | "newElectricImg"
+      | "oldWaterImg"
+      | "newWaterImg";
+
+    setScanStates((prev) => ({
+      ...prev,
+      [slot]: { scanning: true, progress: 8, statusText: "Đang tải ảnh & quét đồng hồ...", candidates: [] },
+    }));
+
+    try {
+      // Chạy song song: Lưu ảnh lên Neon PostgreSQL (/api/upload) + Quét OCR chỉ số trên mặt đồng hồ
+      const uploadPromise = (async () => {
+        const fd = new FormData();
+        fd.append("file", file);
+        const upRes = await fetch("/api/upload", { method: "POST", body: fd });
+        const upJson = await upRes.json().catch(() => ({}));
+        return upRes.ok && upJson.url ? String(upJson.url) : "";
+      })();
+
+      const ocrPromise = scanMeterReadingFromImage(file, meterType, (pct, status) => {
+        setScanStates((prev) => ({
+          ...prev,
+          [slot]: { ...prev[slot], scanning: true, progress: pct, statusText: status },
+        }));
+      });
+
+      const [uploadedUrl, scanRes] = await Promise.all([uploadPromise, ocrPromise]);
+
+      setForm((prev) => ({
+        ...prev,
+        ...(uploadedUrl ? { [imgField]: uploadedUrl } : {}),
+        ...(scanRes.reading !== null ? { [slot]: String(scanRes.reading) } : {}),
+      }));
+
+      setScanStates((prev) => ({
+        ...prev,
+        [slot]: {
+          scanning: false,
+          progress: 100,
+          statusText:
+            scanRes.reading !== null
+              ? `Đã tự điền chỉ số: ${scanRes.reading}`
+              : "Đã lưu ảnh — vui lòng kiểm tra/nhập số bên dưới",
+          candidates: scanRes.candidates.slice(0, 4),
+        },
+      }));
+    } catch {
+      setScanStates((prev) => ({
+        ...prev,
+        [slot]: {
+          scanning: false,
+          progress: 0,
+          statusText: "Không quét được ảnh, vui lòng nhập số trực tiếp",
+          candidates: [],
+        },
+      }));
+    }
+  }
+
+  function enrichBillWithRoomInfo(u: UtilityBill): UtilityBillPrintData {
+    const matchedRoom = rooms.find((r) => r.id === u.roomId);
+    const activeCust = matchedRoom?.contracts?.[0]?.customer;
+    return {
+      ...u,
+      propertyName: u.propertyName || matchedRoom?.propertyName,
+      roomNumber: u.roomNumber || matchedRoom?.roomNumber,
+      district: u.district || matchedRoom?.district,
+      address: u.address || matchedRoom?.address,
+      floor: u.floor ?? matchedRoom?.floor,
+      area: u.area ?? matchedRoom?.area,
+      landlordName: u.landlordName || matchedRoom?.landlordName,
+      landlordPhone: u.landlordPhone || matchedRoom?.landlordPhone,
+      tenantName: u.tenantName || activeCust?.fullName,
+      tenantPhone: u.tenantPhone || activeCust?.phone,
+      bankCode: bankInfo.bankCode,
+      accountNo: bankInfo.accountNo,
+      accountName: bankInfo.accountName,
+    };
+  }
 
   async function handleSaveUtility(e: React.FormEvent) {
     e.preventDefault();
     const room = rooms.find((r) => r.id === form.roomId);
     if (!room) return;
-    const res = await fetch("/api/landlord/extras", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "UTILITY",
-        ...form,
-        roomLabel: `${room.propertyName} — ${room.roomNumber}`,
-        roomRent: room.price,
-      }),
-    });
-    if (res.ok) {
-      loadData();
+    setSavingBill(true);
+    setSaveSuccessMsg("");
+    try {
+      const activeCust = room.contracts?.[0]?.customer;
+      const res = await fetch("/api/landlord/extras", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "UTILITY",
+          ...form,
+          roomLabel: `${room.propertyName} — ${room.roomNumber}`,
+          propertyId: room.propertyId,
+          propertyName: room.propertyName,
+          roomNumber: room.roomNumber,
+          district: room.district,
+          address: room.address || "",
+          floor: room.floor,
+          area: room.area,
+          landlordName: room.landlordName || "",
+          landlordPhone: room.landlordPhone || "",
+          tenantName: activeCust?.fullName || "",
+          tenantPhone: activeCust?.phone || "",
+          roomRent: room.price,
+        }),
+      });
+      if (res.ok) {
+        const saved = await res.json();
+        setHistoryRoomId(room.id);
+        setSaveSuccessMsg(
+          `Đã lưu hóa đơn & lịch sử Điện – Nước tháng ${form.monthKey} cho phòng ${room.propertyName} — ${room.roomNumber}!`
+        );
+        await loadData();
+        if (saved.utility) {
+          setPreviewBill(enrichBillWithRoomInfo(saved.utility));
+        }
+        setTimeout(() => setSaveSuccessMsg(""), 6000);
+      }
+    } finally {
+      setSavingBill(false);
     }
   }
 
@@ -125,19 +417,30 @@ export default function LandlordUtilitiesPage() {
 
   function handleExportExcel() {
     exportToExcel(
-      visibleBills.map((u) => ({
-        Thang: u.monthKey,
-        Phong: u.roomLabel,
-        TienPhong: u.roomRent,
-        SoDien: Math.max(0, u.newElectric - u.oldElectric),
-        TienDien: Math.max(0, u.newElectric - u.oldElectric) * u.electricRate,
-        SoNuoc: Math.max(0, u.newWater - u.oldWater),
-        TienNuoc: Math.max(0, u.newWater - u.oldWater) * u.waterRate,
-        PhiDichVu: u.serviceFee,
-        TongCong: u.totalAmount,
-        TrangThai: u.isPaid ? "Đã thu" : "Chưa thu",
-      })),
-      "NDAHOME_DienNuoc_TienPhong",
+      visibleBills.map((u) => {
+        const info = enrichBillWithRoomInfo(u);
+        return {
+          Thang: u.monthKey,
+          KhuNha: info.propertyName || "",
+          Phong: u.roomLabel,
+          ChuTro: info.landlordName || "",
+          SDTChuTro: info.landlordPhone || "",
+          KhachThue: info.tenantName || "",
+          TienPhong: u.roomRent,
+          DienCu: u.oldElectric,
+          DienMoi: u.newElectric,
+          SoDien_kWh: Math.max(0, u.newElectric - u.oldElectric),
+          TienDien: Math.max(0, u.newElectric - u.oldElectric) * u.electricRate,
+          NuocCu: u.oldWater,
+          NuocMoi: u.newWater,
+          SoNuoc_m3: Math.max(0, u.newWater - u.oldWater),
+          TienNuoc: Math.max(0, u.newWater - u.oldWater) * u.waterRate,
+          PhiDichVu: u.serviceFee,
+          TongCong: u.totalAmount,
+          TrangThai: u.isPaid ? "Đã thu" : "Chưa thu",
+        };
+      }),
+      "NDAHOME_LichSu_DienNuoc_TienPhong",
       "DienNuoc"
     );
   }
@@ -157,6 +460,27 @@ export default function LandlordUtilitiesPage() {
   });
 
   const selectedRoom = rooms.find((r) => r.id === form.roomId);
+  const selectedRoomTenant = selectedRoom?.contracts?.[0]?.customer;
+
+  const activeHistoryRoomId = form.roomId || historyRoomId;
+  const historyRoom = rooms.find((r) => r.id === activeHistoryRoomId);
+  const roomHistoryList = utilities
+    .filter((u) => u.roomId === activeHistoryRoomId)
+    .sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+
+  const roomTotalKwh = roomHistoryList.reduce(
+    (s, u) => s + Math.max(0, u.newElectric - u.oldElectric),
+    0
+  );
+  const roomTotalElectricMoney = roomHistoryList.reduce(
+    (s, u) => s + Math.max(0, u.newElectric - u.oldElectric) * u.electricRate,
+    0
+  );
+  const roomTotalWaterM3 = roomHistoryList.reduce(
+    (s, u) => s + Math.max(0, u.newWater - u.oldWater),
+    0
+  );
+
   const elecDiff = Math.max(0, Number(form.newElectric || 0) - Number(form.oldElectric || 0));
   const waterDiff = Math.max(0, Number(form.newWater || 0) - Number(form.oldWater || 0));
   const isBillOverdue = (u: UtilityBill) => {
@@ -170,6 +494,119 @@ export default function LandlordUtilitiesPage() {
   const previewWater = waterDiff * Number(form.waterRate || 0);
   const previewService = Number(form.serviceFee || 0);
   const previewTotal = (selectedRoom?.price || 0) + previewElec + previewWater + previewService;
+
+  function renderMeterScanSlot(params: {
+    slot: MeterSlotKey;
+    meterType: "ELECTRIC" | "WATER";
+    sideLabel: string;
+    readingValue: string;
+    imgUrl: string;
+    unit: string;
+    accent: "indigo" | "cyan";
+    onClearImage: () => void;
+  }) {
+    const st = scanStates[params.slot];
+    const borderCls =
+      params.accent === "indigo"
+        ? "border-indigo-200 bg-white hover:border-indigo-400"
+        : "border-cyan-200 bg-white hover:border-cyan-400";
+
+    return (
+      <div className={`rounded-2xl border p-3 space-y-2 transition ${borderCls}`}>
+        <div className="flex items-center justify-between gap-1">
+          <span className="text-[11px] font-extrabold text-slate-800">{params.sideLabel}</span>
+          <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono text-[10px] font-bold">
+            {params.readingValue || "0"} {params.unit}
+          </span>
+        </div>
+
+        {params.imgUrl ? (
+          <div className="relative group rounded-xl overflow-hidden border border-slate-200 bg-slate-100 h-28">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={params.imgUrl}
+              alt={params.sideLabel}
+              onClick={() => setZoomImageUrl(params.imgUrl)}
+              className="w-full h-full object-cover cursor-pointer"
+            />
+            <div className="absolute inset-x-0 bottom-0 bg-slate-950/70 backdrop-blur-xs px-2 py-1 flex items-center justify-between text-[10px] text-white">
+              <button
+                type="button"
+                onClick={() => setZoomImageUrl(params.imgUrl)}
+                className="inline-flex items-center gap-1 font-bold text-cyan-300 cursor-pointer"
+              >
+                <Eye className="w-3 h-3" /> Xem ảnh
+              </button>
+              <label className="inline-flex items-center gap-1 font-bold text-white hover:text-amber-300 cursor-pointer">
+                <Camera className="w-3 h-3" /> Quét lại
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleMeterImageScan(params.slot, params.meterType, e)}
+                  className="hidden"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={params.onClearImage}
+                className="text-rose-300 hover:text-rose-200 font-bold cursor-pointer"
+              >
+                Xóa
+              </button>
+            </div>
+          </div>
+        ) : (
+          <label className="flex flex-col items-center justify-center gap-1.5 h-28 rounded-xl border-2 border-dashed border-indigo-200 hover:border-indigo-500 bg-indigo-50/30 hover:bg-indigo-50/70 px-2 text-center cursor-pointer transition">
+            <Camera className="w-5 h-5 text-indigo-600" />
+            <span className="text-[11px] font-bold text-indigo-900">Tải ảnh chụp đồng hồ để quét</span>
+            <span className="text-[10px] text-slate-500">Tự động đọc số &amp; điền vào ô</span>
+            <input
+              type="file"
+              accept="image/*"
+              onChange={(e) => handleMeterImageScan(params.slot, params.meterType, e)}
+              className="hidden"
+            />
+          </label>
+        )}
+
+        {st.scanning && (
+          <div className="space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-500 transition-all duration-300"
+                style={{ width: `${st.progress}%` }}
+              />
+            </div>
+            <div className="text-[10px] font-semibold text-indigo-700">
+              {st.statusText} ({st.progress}%)
+            </div>
+          </div>
+        )}
+
+        {!st.scanning && st.statusText && (
+          <div className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1">
+            ✓ {st.statusText}
+          </div>
+        )}
+
+        {!st.scanning && st.candidates.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1 text-[10px]">
+            <span className="text-slate-500">Số khác trên ảnh:</span>
+            {st.candidates.map((cand) => (
+              <button
+                key={cand}
+                type="button"
+                onClick={() => setForm((prev) => ({ ...prev, [params.slot]: String(cand) }))}
+                className="px-1.5 py-0.5 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-mono font-bold cursor-pointer"
+              >
+                {cand}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <AppShell>
@@ -188,13 +625,13 @@ export default function LandlordUtilitiesPage() {
           <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="space-y-2.5">
               <div className="inline-flex items-center gap-2 rounded-full bg-cyan-400/15 border border-cyan-400/35 px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-cyan-200">
-                <Sparkles className="w-3.5 h-3.5" /> Sổ Điện – Nước &amp; Hóa Đơn Tháng
+                <Sparkles className="w-3.5 h-3.5" /> OCR Scan Đồng hồ Điện – Nước &amp; Lưu Lịch Sử Phòng
               </div>
               <h1 className="text-2xl sm:text-4xl font-black tracking-tight bg-gradient-to-r from-white via-sky-100 to-cyan-300 bg-clip-text text-transparent">
-                Điện – Nước &amp; Tiền phòng hàng tháng
+                Điện – Nước, Quét Đồng Hồ &amp; Hóa Đơn Tháng
               </h1>
               <p className="text-xs sm:text-sm text-slate-300/95 max-w-2xl">
-                Chọn Quận → Khu nhà → Phòng để chốt chỉ số điện, nước, phí dịch vụ và theo dõi tiến độ thu tiền hàng tháng.
+                Quét tự động 2 ảnh đồng hồ (Trái: Chỉ số cũ • Phải: Chỉ số mới) cho cả Điện &amp; Nước, lưu lịch sử riêng từng phòng kèm thông tin Chủ trọ và in Hóa đơn có hình đồng hồ đối chiếu.
               </p>
               <div className="pt-1 flex items-center gap-3 text-xs">
                 <span className="rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 text-emerald-300 font-bold">
@@ -229,7 +666,7 @@ export default function LandlordUtilitiesPage() {
         </div>
 
         {showBankConfig && (
-          <div className="bg-white rounded-2xl border border-amber-300 p-4 shadow-sm flex flex-wrap items-end gap-3 text-xs">
+          <div className="bg-white rounded-2xl border border-indigo-200 p-4 shadow-sm flex flex-wrap items-end gap-3 text-xs">
             <div>
               <label className="block font-bold mb-1">Ngân hàng (VD: MB, VCB, TCB, ACB)</label>
               <input
@@ -239,7 +676,7 @@ export default function LandlordUtilitiesPage() {
                   setBankInfo(next);
                   localStorage.setItem("ndahome_landlord_vietqr_bank", JSON.stringify(next));
                 }}
-                className="border border-neutral-300 rounded-lg px-3 py-1.5 w-32 font-bold"
+                className="border border-slate-300 rounded-lg px-3 py-1.5 w-32 font-bold"
               />
             </div>
             <div>
@@ -251,7 +688,7 @@ export default function LandlordUtilitiesPage() {
                   setBankInfo(next);
                   localStorage.setItem("ndahome_landlord_vietqr_bank", JSON.stringify(next));
                 }}
-                className="border border-neutral-300 rounded-lg px-3 py-1.5 w-44 font-mono"
+                className="border border-slate-300 rounded-lg px-3 py-1.5 w-44 font-mono"
               />
             </div>
             <div className="flex-1 min-w-[180px]">
@@ -263,7 +700,7 @@ export default function LandlordUtilitiesPage() {
                   setBankInfo(next);
                   localStorage.setItem("ndahome_landlord_vietqr_bank", JSON.stringify(next));
                 }}
-                className="w-full border border-neutral-300 rounded-lg px-3 py-1.5"
+                className="w-full border border-slate-300 rounded-lg px-3 py-1.5"
               />
             </div>
             <button
@@ -273,6 +710,12 @@ export default function LandlordUtilitiesPage() {
             >
               Xong
             </button>
+          </div>
+        )}
+
+        {saveSuccessMsg && (
+          <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 flex items-center justify-between gap-3 text-xs text-emerald-800 font-bold shadow-xs">
+            <span>✅ {saveSuccessMsg}</span>
           </div>
         )}
 
@@ -288,19 +731,21 @@ export default function LandlordUtilitiesPage() {
 
         {/* 3 Elevated Summary Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          <div className="rounded-2xl bg-gradient-to-br from-white to-amber-50/70 border border-amber-200/80 p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1.5 hover:shadow-xl">
+          <div className="rounded-2xl bg-gradient-to-br from-white to-indigo-50/60 border border-indigo-200/80 p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-lg">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-neutral-500 uppercase tracking-wider">Tổng cần thu ({visibleBills.length} phiếu)</span>
-              <span className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-700 flex items-center justify-center">
+              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                Tổng cần thu ({visibleBills.length} phiếu)
+              </span>
+              <span className="w-10 h-10 rounded-xl bg-indigo-500/15 text-indigo-700 flex items-center justify-center">
                 <Receipt className="w-5 h-5" />
               </span>
             </div>
-            <div className="text-2xl font-black text-neutral-900 mt-2 tabular-nums">{formatVND(totalAmount)}</div>
+            <div className="text-2xl font-black text-slate-900 mt-2 tabular-nums">{formatVND(totalAmount)}</div>
           </div>
 
-          <div className="rounded-2xl bg-gradient-to-br from-white to-emerald-50/70 border border-emerald-200/80 p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1.5 hover:shadow-xl">
+          <div className="rounded-2xl bg-gradient-to-br from-white to-emerald-50/70 border border-emerald-200/80 p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-lg">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-neutral-500 uppercase tracking-wider">Đã thu thành công</span>
+              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Đã thu thành công</span>
               <span className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-700 flex items-center justify-center">
                 <CheckCircle2 className="w-5 h-5" />
               </span>
@@ -308,40 +753,52 @@ export default function LandlordUtilitiesPage() {
             <div className="text-2xl font-black text-emerald-700 mt-2 tabular-nums">{formatVND(paidAmount)}</div>
           </div>
 
-          <div className="rounded-2xl bg-gradient-to-br from-white to-orange-50/70 border border-orange-200/80 p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1.5 hover:shadow-xl">
+          <div className="rounded-2xl bg-gradient-to-br from-white to-sky-50/70 border border-sky-200/80 p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-lg">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-neutral-500 uppercase tracking-wider">Còn lại chưa thu</span>
-              <span className="w-10 h-10 rounded-xl bg-orange-500/15 text-orange-700 flex items-center justify-center">
+              <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Còn lại chưa thu</span>
+              <span className="w-10 h-10 rounded-xl bg-sky-500/15 text-sky-700 flex items-center justify-center">
                 <Clock className="w-5 h-5" />
               </span>
             </div>
-            <div className="text-2xl font-black text-orange-600 mt-2 tabular-nums">{formatVND(unpaidAmount)}</div>
+            <div className="text-2xl font-black text-sky-700 mt-2 tabular-nums">{formatVND(unpaidAmount)}</div>
           </div>
         </div>
 
-        {/* Split Interactive Console: Left Calculator + Right Live Receipt Preview */}
+        {/* Split Interactive Console: Left Calculator & Dual Meter OCR + Right Live Invoice Preview */}
         <form onSubmit={handleSaveUtility} className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-          <div className="xl:col-span-2 bg-white rounded-3xl border border-neutral-200 p-6 shadow-sm space-y-5">
-            <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-              <div className="font-extrabold text-base text-neutral-900 flex items-center gap-2">
-                <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center">
+          <div className="xl:col-span-2 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div className="font-extrabold text-base text-slate-900 flex items-center gap-2">
+                <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-indigo-600 to-cyan-500 text-white flex items-center justify-center shadow-xs">
                   <Calculator className="w-4 h-4" />
                 </span>
-                Nhập chỉ số Điện – Nước &amp; Phí tháng
+                <span>Nhập &amp; Quét OCR Đồng Hồ Điện – Nước</span>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !(showElecScanBoxes && showWaterScanBoxes);
+                  setShowElecScanBoxes(next);
+                  setShowWaterScanBoxes(next);
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-500 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm cursor-pointer hover:brightness-110 transition"
+              >
+                <ScanLine className="w-3.5 h-3.5" />
+                {showElecScanBoxes && showWaterScanBoxes ? "Đang bật chế độ Scan 2 đồng hồ" : "Bật Scan ảnh đồng hồ Điện & Nước"}
+              </button>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div>
-                <label className="block font-bold text-neutral-800 mb-1.5">1. Chọn Quận</label>
+                <label className="block font-bold text-slate-800 mb-1.5">1. Chọn Quận</label>
                 <select
                   value={selectedDistrict}
                   onChange={(e) => {
                     setSelectedDistrict(e.target.value);
                     setSelectedPropertyId("ALL");
-                    setForm({ ...form, roomId: "" });
+                    setForm((prev) => ({ ...prev, roomId: "" }));
                   }}
-                  className="w-full border border-neutral-300 rounded-xl px-3.5 py-2.5 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
                   <option value="ALL">Tất cả Quận ({districts.length})</option>
                   {districts.map((d) => (
@@ -352,14 +809,14 @@ export default function LandlordUtilitiesPage() {
                 </select>
               </div>
               <div>
-                <label className="block font-bold text-neutral-800 mb-1.5">2. Chọn Khu nhà / Địa điểm</label>
+                <label className="block font-bold text-slate-800 mb-1.5">2. Chọn Khu nhà / Địa điểm</label>
                 <select
                   value={selectedPropertyId}
                   onChange={(e) => {
                     setSelectedPropertyId(e.target.value);
-                    setForm({ ...form, roomId: "" });
+                    setForm((prev) => ({ ...prev, roomId: "" }));
                   }}
-                  className="w-full border border-neutral-300 rounded-xl px-3.5 py-2.5 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 bg-white font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
                   <option value="ALL">
                     {selectedDistrict === "ALL"
@@ -375,147 +832,287 @@ export default function LandlordUtilitiesPage() {
               </div>
 
               <div className="sm:col-span-2">
-                <label className="block font-bold text-neutral-800 mb-1.5">3. Chọn Phòng ({selectableRooms.length} phòng) *</label>
+                <label className="block font-bold text-slate-800 mb-1.5">
+                  3. Chọn Phòng cần tính tiền ({selectableRooms.length} phòng) *
+                </label>
                 <select
                   required
                   value={form.roomId}
-                  onChange={(e) => {
-                    const rid = e.target.value;
-                    const r = rooms.find((item) => item.id === rid);
-                    const rate = r ? propertyRates.find((pr) => pr.propertyId === r.propertyId) : undefined;
-                    setForm({
-                      ...form,
-                      roomId: rid,
-                      ...(rate
-                        ? {
-                            electricRate: String(rate.electricRate),
-                            waterRate: String(rate.waterRate),
-                            serviceFee: String(rate.serviceFee),
-                          }
-                        : {}),
-                    });
-                  }}
-                  className="w-full border border-neutral-300 rounded-xl px-3.5 py-2.5 bg-white font-semibold focus:outline-none focus:ring-2 focus:ring-amber-400"
+                  onChange={(e) => applyRoomSelection(e.target.value)}
+                  className="w-full border border-indigo-300 rounded-xl px-3.5 py-2.5 bg-indigo-50/30 font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
-                  <option value="">-- Chọn phòng cần tính --</option>
+                  <option value="">-- Chọn phòng để hiện thông tin Chủ trọ &amp; chốt chỉ số --</option>
                   {selectableRooms.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.propertyName} — {r.roomNumber} ({r.district} • {formatVND(r.price)})
+                      {r.propertyName} — Phòng {r.roomNumber} ({r.district} • Giá phòng: {formatVND(r.price)})
                     </option>
                   ))}
                 </select>
               </div>
 
+              {/* Thẻ Thông tin Phòng & Chủ trọ tự động hiện ra khi chọn phòng */}
+              {selectedRoom && (
+                <div className="sm:col-span-2 rounded-2xl border border-indigo-200 bg-gradient-to-r from-slate-50 via-indigo-50/50 to-cyan-50/50 p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-700 flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5" /> Thông tin Phòng trọ
+                    </div>
+                    <div className="font-extrabold text-sm text-slate-900">
+                      {selectedRoom.propertyName} — Phòng {selectedRoom.roomNumber}
+                    </div>
+                    <div className="text-[11px] text-slate-600 flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-indigo-500 shrink-0" />
+                      <span>
+                        {[selectedRoom.address, selectedRoom.district].filter(Boolean).join(", ")}
+                        {selectedRoom.floor ? ` • Tầng ${selectedRoom.floor}` : ""}
+                        {selectedRoom.area ? ` • ${selectedRoom.area}m²` : ""}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-700">
+                      Tiền phòng cố định: <strong className="text-indigo-700">{formatVND(selectedRoom.price)}/tháng</strong>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1 md:border-l md:border-indigo-200/70 md:pl-4">
+                    <div className="text-[11px] font-extrabold uppercase tracking-wider text-cyan-800 flex items-center gap-1.5">
+                      <User className="w-3.5 h-3.5" /> Thông tin Chủ trọ &amp; Khách thuê
+                    </div>
+                    <div className="text-xs text-slate-900">
+                      Chủ trọ: <strong>{selectedRoom.landlordName || "Chủ nhà NDAHOME"}</strong>
+                      {selectedRoom.landlordPhone && (
+                        <span className="ml-1.5 inline-flex items-center gap-0.5 text-indigo-700 font-semibold">
+                          <Phone className="w-3 h-3" /> {selectedRoom.landlordPhone}
+                        </span>
+                      )}
+                    </div>
+                    <div className="text-xs text-slate-700">
+                      Khách đang ở:{" "}
+                      {selectedRoomTenant ? (
+                        <strong>
+                          {selectedRoomTenant.fullName} ({selectedRoomTenant.phone})
+                        </strong>
+                      ) : (
+                        <span className="text-slate-500">Chưa có hợp đồng đang thuê</span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-emerald-700 font-semibold">
+                      Đã lưu {roomHistoryList.length} kỳ lịch sử điện nước của phòng này
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div>
-                <label className="block font-bold text-neutral-800 mb-1.5">Tháng chốt *</label>
+                <label className="block font-bold text-slate-800 mb-1.5">Tháng chốt *</label>
                 <input
                   type="month"
                   required
                   value={form.monthKey}
-                  onChange={(e) => setForm({ ...form, monthKey: e.target.value })}
-                  className="w-full border border-neutral-300 rounded-xl px-3.5 py-2.5"
+                  onChange={(e) => {
+                    const mk = e.target.value;
+                    if (form.roomId) {
+                      applyRoomSelection(form.roomId, mk);
+                    } else {
+                      setForm({ ...form, monthKey: mk });
+                    }
+                  }}
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5"
                 />
               </div>
               <div>
-                <label className="block font-bold text-neutral-800 mb-1.5">Phí DV / Rác / Wifi (VNĐ)</label>
+                <label className="block font-bold text-slate-800 mb-1.5">Phí DV / Rác / Wifi (VNĐ)</label>
                 <input
                   type="number"
                   min={0}
                   value={form.serviceFee}
                   onChange={(e) => setForm({ ...form, serviceFee: e.target.value })}
-                  className="w-full border border-neutral-300 rounded-xl px-3.5 py-2.5 font-semibold"
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 font-semibold"
                 />
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2">
-                <div className="font-bold text-amber-900 flex items-center gap-1.5">
-                  <Zap className="w-4 h-4 text-amber-600" /> Chỉ số Điện (kWh)
+              {/* KHỐI ĐIỆN: Scan 2 ô Trái (Số cũ) - Phải (Số mới) + Tự điền */}
+              <div className="sm:col-span-2 p-4 rounded-2xl bg-gradient-to-br from-indigo-50/70 via-white to-blue-50/50 border border-indigo-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-extrabold text-sm text-indigo-950 flex items-center gap-1.5">
+                    <Zap className="w-4 h-4 text-indigo-600" /> Chỉ số Điện (kWh) — Tiêu thụ: {elecDiff} kWh ({formatVND(previewElec)})
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowElecScanBoxes((v) => !v)}
+                    className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <ScanLine className="w-3.5 h-3.5" />
+                    {showElecScanBoxes ? "Ẩn khung ảnh đồng hồ Điện" : "Scan đồng hồ Điện (2 ô Cũ – Mới)"}
+                  </button>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+
+                {showElecScanBoxes && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {renderMeterScanSlot({
+                      slot: "oldElectric",
+                      meterType: "ELECTRIC",
+                      sideLabel: "Ô Trái: Đồng hồ Điện — CHỈ SỐ CŨ",
+                      readingValue: form.oldElectric,
+                      imgUrl: form.oldElectricImg,
+                      unit: "kWh",
+                      accent: "indigo",
+                      onClearImage: () => setForm((f) => ({ ...f, oldElectricImg: "" })),
+                    })}
+                    {renderMeterScanSlot({
+                      slot: "newElectric",
+                      meterType: "ELECTRIC",
+                      sideLabel: "Ô Phải: Đồng hồ Điện — CHỈ SỐ MỚI",
+                      readingValue: form.newElectric,
+                      imgUrl: form.newElectricImg,
+                      unit: "kWh",
+                      accent: "indigo",
+                      onClearImage: () => setForm((f) => ({ ...f, newElectricImg: "" })),
+                    })}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <span className="text-[11px] text-neutral-500">Số cũ</span>
+                    <span className="text-[11px] font-semibold text-slate-600">Chỉ số Điện CŨ (kWh)</span>
                     <input
                       type="number"
                       min={0}
                       value={form.oldElectric}
                       onChange={(e) => setForm({ ...form, oldElectric: e.target.value })}
-                      className="w-full mt-0.5 border border-amber-200 rounded-xl px-2.5 py-2 bg-white"
+                      className="w-full mt-1 border border-indigo-200 rounded-xl px-3 py-2 bg-white font-mono font-bold"
                     />
                   </div>
                   <div>
-                    <span className="text-[11px] text-neutral-500">Số mới</span>
+                    <span className="text-[11px] font-semibold text-slate-600">Chỉ số Điện MỚI (kWh)</span>
                     <input
                       type="number"
                       min={0}
                       value={form.newElectric}
                       onChange={(e) => setForm({ ...form, newElectric: e.target.value })}
-                      className="w-full mt-0.5 border border-amber-300 rounded-xl px-2.5 py-2 bg-white font-bold text-amber-700"
+                      className="w-full mt-1 border border-indigo-400 rounded-xl px-3 py-2 bg-white font-mono font-black text-indigo-700"
+                    />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-600">Đơn giá Điện (đ/kWh)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={form.electricRate}
+                      onChange={(e) => setForm({ ...form, electricRate: e.target.value })}
+                      className="w-full mt-1 border border-indigo-200 rounded-xl px-3 py-2 bg-white font-semibold"
                     />
                   </div>
                 </div>
-                <div>
-                  <span className="text-[11px] text-neutral-500">Đơn giá (đ/kWh)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={form.electricRate}
-                    onChange={(e) => setForm({ ...form, electricRate: e.target.value })}
-                    className="w-full mt-0.5 border border-amber-200 rounded-xl px-2.5 py-1.5 bg-white font-semibold"
-                  />
-                </div>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-sky-50/70 border border-sky-200 space-y-2">
-                <div className="font-bold text-sky-900 flex items-center gap-1.5">
-                  <Droplets className="w-4 h-4 text-sky-600" /> Chỉ số Nước (m³)
+              {/* KHỐI NƯỚC: Scan 2 ô Trái (Số cũ) - Phải (Số mới) + Tự điền */}
+              <div className="sm:col-span-2 p-4 rounded-2xl bg-gradient-to-br from-cyan-50/70 via-white to-sky-50/60 border border-cyan-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-extrabold text-sm text-sky-950 flex items-center gap-1.5">
+                    <Droplets className="w-4 h-4 text-cyan-600" /> Chỉ số Nước (m³) — Tiêu thụ: {waterDiff} m³ ({formatVND(previewWater)})
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowWaterScanBoxes((v) => !v)}
+                    className="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <ScanLine className="w-3.5 h-3.5" />
+                    {showWaterScanBoxes ? "Ẩn khung ảnh đồng hồ Nước" : "Scan đồng hồ Nước (2 ô Cũ – Mới)"}
+                  </button>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+
+                {showWaterScanBoxes && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {renderMeterScanSlot({
+                      slot: "oldWater",
+                      meterType: "WATER",
+                      sideLabel: "Ô Trái: Đồng hồ Nước — CHỈ SỐ CŨ",
+                      readingValue: form.oldWater,
+                      imgUrl: form.oldWaterImg,
+                      unit: "m³",
+                      accent: "cyan",
+                      onClearImage: () => setForm((f) => ({ ...f, oldWaterImg: "" })),
+                    })}
+                    {renderMeterScanSlot({
+                      slot: "newWater",
+                      meterType: "WATER",
+                      sideLabel: "Ô Phải: Đồng hồ Nước — CHỈ SỐ MỚI",
+                      readingValue: form.newWater,
+                      imgUrl: form.newWaterImg,
+                      unit: "m³",
+                      accent: "cyan",
+                      onClearImage: () => setForm((f) => ({ ...f, newWaterImg: "" })),
+                    })}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <span className="text-[11px] text-neutral-500">Số cũ</span>
+                    <span className="text-[11px] font-semibold text-slate-600">Chỉ số Nước CŨ (m³)</span>
                     <input
                       type="number"
                       min={0}
                       value={form.oldWater}
                       onChange={(e) => setForm({ ...form, oldWater: e.target.value })}
-                      className="w-full mt-0.5 border border-sky-200 rounded-xl px-2.5 py-2 bg-white"
+                      className="w-full mt-1 border border-cyan-200 rounded-xl px-3 py-2 bg-white font-mono font-bold"
                     />
                   </div>
                   <div>
-                    <span className="text-[11px] text-neutral-500">Số mới</span>
+                    <span className="text-[11px] font-semibold text-slate-600">Chỉ số Nước MỚI (m³)</span>
                     <input
                       type="number"
                       min={0}
                       value={form.newWater}
                       onChange={(e) => setForm({ ...form, newWater: e.target.value })}
-                      className="w-full mt-0.5 border border-sky-300 rounded-xl px-2.5 py-2 bg-white font-bold text-sky-700"
+                      className="w-full mt-1 border border-cyan-400 rounded-xl px-3 py-2 bg-white font-mono font-black text-cyan-700"
+                    />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-600">Đơn giá Nước (đ/m³)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={form.waterRate}
+                      onChange={(e) => setForm({ ...form, waterRate: e.target.value })}
+                      className="w-full mt-1 border border-cyan-200 rounded-xl px-3 py-2 bg-white font-semibold"
                     />
                   </div>
                 </div>
-                <div>
-                  <span className="text-[11px] text-neutral-500">Đơn giá (đ/m³)</span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={form.waterRate}
-                    onChange={(e) => setForm({ ...form, waterRate: e.target.value })}
-                    className="w-full mt-0.5 border border-sky-200 rounded-xl px-2.5 py-1.5 bg-white font-semibold"
-                  />
-                </div>
+              </div>
+
+              <div className="sm:col-span-2">
+                <label className="block font-bold text-slate-800 mb-1">Ghi chú trên hóa đơn (nếu có)</label>
+                <input
+                  value={form.note}
+                  onChange={(e) => setForm({ ...form, note: e.target.value })}
+                  placeholder="VD: Vui lòng thanh toán trước ngày mùng 5 hàng tháng..."
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2"
+                />
               </div>
             </div>
           </div>
 
-          {/* Right Live Indigo-Slate Receipt Card */}
-          <div className="rounded-3xl border border-indigo-400/30 bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 text-white p-6 shadow-xl flex flex-col justify-between space-y-5">
+          {/* Right Live Indigo-Slate Invoice Card */}
+          <div className="rounded-3xl border border-indigo-400/30 bg-gradient-to-br from-slate-900 via-indigo-950 to-sky-950 text-white p-6 shadow-xl flex flex-col justify-between space-y-5">
             <div className="space-y-4">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-start justify-between border-b border-white/10 pb-3 gap-2">
                 <div>
-                  <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-300">Phiếu tạm tính</div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-cyan-300">
+                    Hóa đơn Điện – Nước tạm tính
+                  </div>
                   <div className="text-base font-extrabold mt-0.5">
                     {selectedRoom ? `${selectedRoom.propertyName} — ${selectedRoom.roomNumber}` : "Chưa chọn phòng"}
                   </div>
+                  {selectedRoom && (
+                    <div className="text-[11px] text-slate-300 mt-0.5">
+                      Chủ trọ: <strong className="text-cyan-200">{selectedRoom.landlordName || "NDAHOME"}</strong>
+                      {selectedRoom.landlordPhone ? ` • ${selectedRoom.landlordPhone}` : ""}
+                    </div>
+                  )}
                 </div>
-                <span className="px-2.5 py-1 rounded-lg bg-white/10 font-mono text-xs text-cyan-200">{form.monthKey}</span>
+                <span className="px-2.5 py-1 rounded-lg bg-white/10 font-mono text-xs text-cyan-200 shrink-0">
+                  {form.monthKey}
+                </span>
               </div>
 
               <div className="space-y-2.5 text-xs">
@@ -525,46 +1122,320 @@ export default function LandlordUtilitiesPage() {
                   </span>
                   <span className="font-bold text-white tabular-nums">{formatVND(selectedRoom?.price || 0)}</span>
                 </div>
-                <div className="flex justify-between items-center text-neutral-300">
+                <div className="flex justify-between items-center text-slate-300">
                   <span className="inline-flex items-center gap-1.5">
-                    <Zap className="w-3.5 h-3.5 text-yellow-400" /> Điện ({elecDiff} kWh)
+                    <Zap className="w-3.5 h-3.5 text-amber-300" /> Điện ({form.oldElectric} → {form.newElectric}: {elecDiff} kWh)
                   </span>
-                  <span className="font-bold text-yellow-300 tabular-nums">{formatVND(previewElec)}</span>
+                  <span className="font-bold text-amber-300 tabular-nums">{formatVND(previewElec)}</span>
                 </div>
-                <div className="flex justify-between items-center text-neutral-300">
+                <div className="flex justify-between items-center text-slate-300">
                   <span className="inline-flex items-center gap-1.5">
-                    <Droplets className="w-3.5 h-3.5 text-sky-400" /> Nước ({waterDiff} m³)
+                    <Droplets className="w-3.5 h-3.5 text-sky-300" /> Nước ({form.oldWater} → {form.newWater}: {waterDiff} m³)
                   </span>
                   <span className="font-bold text-sky-300 tabular-nums">{formatVND(previewWater)}</span>
                 </div>
-                <div className="flex justify-between items-center text-neutral-300">
+                <div className="flex justify-between items-center text-slate-300">
                   <span>Phí DV / Rác / Wifi</span>
                   <span className="font-bold text-white tabular-nums">{formatVND(previewService)}</span>
                 </div>
               </div>
+
+              {/* Preview thu nhỏ ảnh đồng hồ sẽ in vào Hóa đơn */}
+              {(form.oldElectricImg || form.newElectricImg || form.oldWaterImg || form.newWaterImg) && (
+                <div className="pt-2 border-t border-white/10 space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-200">
+                    Ảnh đồng hồ đính kèm Hóa đơn
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { lbl: `Điện cũ (${form.oldElectric})`, url: form.oldElectricImg },
+                      { lbl: `Điện mới (${form.newElectric})`, url: form.newElectricImg },
+                      { lbl: `Nước cũ (${form.oldWater})`, url: form.oldWaterImg },
+                      { lbl: `Nước mới (${form.newWater})`, url: form.newWaterImg },
+                    ]
+                      .filter((x) => Boolean(x.url))
+                      .map((item) => (
+                        <div
+                          key={item.lbl}
+                          onClick={() => setZoomImageUrl(item.url)}
+                          className="rounded-xl bg-white/10 border border-white/15 p-1.5 cursor-pointer hover:bg-white/15"
+                        >
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={item.url} alt={item.lbl} className="w-full h-16 object-cover rounded-lg" />
+                          <div className="text-[10px] text-center text-cyan-100 font-semibold mt-1 truncate">
+                            {item.lbl}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className="space-y-4 border-t border-white/15 pt-4">
+            <div className="space-y-3 border-t border-white/15 pt-4">
               <div className="flex items-end justify-between">
-                <span className="text-xs text-neutral-400">Tổng thanh toán</span>
-                <span className="text-2xl font-black text-emerald-400 tabular-nums">{formatVND(previewTotal)}</span>
+                <span className="text-xs text-slate-300">Tổng thanh toán</span>
+                <span className="text-2xl font-black text-cyan-300 tabular-nums">{formatVND(previewTotal)}</span>
               </div>
+
+              {selectedRoom && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setPreviewBill({
+                      monthKey: form.monthKey,
+                      roomLabel: `${selectedRoom.propertyName} — ${selectedRoom.roomNumber}`,
+                      propertyName: selectedRoom.propertyName,
+                      roomNumber: selectedRoom.roomNumber,
+                      district: selectedRoom.district,
+                      address: selectedRoom.address,
+                      floor: selectedRoom.floor,
+                      area: selectedRoom.area,
+                      landlordName: selectedRoom.landlordName,
+                      landlordPhone: selectedRoom.landlordPhone,
+                      tenantName: selectedRoomTenant?.fullName,
+                      tenantPhone: selectedRoomTenant?.phone,
+                      roomRent: selectedRoom.price,
+                      oldElectric: Number(form.oldElectric || 0),
+                      newElectric: Number(form.newElectric || 0),
+                      electricRate: Number(form.electricRate || 0),
+                      oldElectricImg: form.oldElectricImg || null,
+                      newElectricImg: form.newElectricImg || null,
+                      oldWater: Number(form.oldWater || 0),
+                      newWater: Number(form.newWater || 0),
+                      waterRate: Number(form.waterRate || 0),
+                      oldWaterImg: form.oldWaterImg || null,
+                      newWaterImg: form.newWaterImg || null,
+                      serviceFee: previewService,
+                      totalAmount: previewTotal,
+                      isPaid: false,
+                      note: form.note,
+                      bankCode: bankInfo.bankCode,
+                      accountNo: bankInfo.accountNo,
+                      accountName: bankInfo.accountName,
+                    })
+                  }
+                  className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-cyan-400/40 text-cyan-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" /> Xem trước Hóa đơn Điện Nước (kèm ảnh đồng hồ)
+                </button>
+              )}
+
               <button
                 type="submit"
-                className="w-full py-3 rounded-xl bg-gradient-to-r from-yellow-200 via-amber-400 to-amber-500 text-neutral-950 text-xs font-black shadow-[0_0_25px_rgba(251,191,36,0.35)] hover:brightness-110 transition cursor-pointer"
+                disabled={savingBill || !form.roomId}
+                className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 via-sky-500 to-indigo-600 text-white text-xs font-black shadow-[0_0_25px_rgba(56,189,248,0.35)] hover:brightness-110 transition cursor-pointer disabled:opacity-50"
               >
-                Lưu phiếu tính tiền tháng
+                {savingBill ? "Đang lưu hóa đơn & lịch sử..." : "Lưu Hóa Đơn & Lịch Sử Tháng"}
               </button>
             </div>
           </div>
         </form>
 
-        {/* Bills Table */}
-        <div className="bg-white rounded-3xl border border-neutral-200 overflow-x-auto shadow-sm">
-          <div className="p-4 border-b border-neutral-100 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-sm font-extrabold text-neutral-900">Danh sách phiếu thu Điện – Nước</div>
+        {/* KHUNG LỊCH SỬ TIỀN ĐIỆN – NƯỚC CỦA TỪNG PHÒNG + THÔNG TIN PHÒNG & CHỦ TRỌ */}
+        <div id="room-utility-history" className="bg-white rounded-3xl border border-indigo-200/90 shadow-sm overflow-hidden">
+          <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-sky-950 px-6 py-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="w-9 h-9 rounded-xl bg-cyan-400/20 border border-cyan-400/40 text-cyan-300 flex items-center justify-center">
+                <History className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-sm sm:text-base font-extrabold">
+                  Lịch sử Tiền Điện – Nước &amp; Ảnh Đồng Hồ Theo Từng Phòng
+                </h2>
+                <p className="text-[11px] text-slate-300">
+                  Tra cứu toàn bộ các kỳ chốt điện nước, thông tin Chủ trọ, ảnh đồng hồ Cũ/Mới và xuất lại Hóa đơn bất kỳ tháng nào
+                </p>
+              </div>
+            </div>
+
+            <select
+              value={activeHistoryRoomId}
+              onChange={(e) => setHistoryRoomId(e.target.value)}
+              className="rounded-xl bg-white/10 border border-cyan-400/40 px-3.5 py-2 text-xs font-bold text-white focus:outline-none"
+            >
+              <option value="" className="text-slate-900">
+                -- Chọn phòng xem lịch sử --
+              </option>
+              {rooms.map((r) => (
+                <option key={r.id} value={r.id} className="text-slate-900">
+                  {r.propertyName} — Phòng {r.roomNumber} ({r.district})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="p-5 space-y-4">
+            {historyRoom ? (
+              <>
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 text-xs">
+                  <div className="lg:col-span-2 rounded-2xl bg-slate-50 border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="font-extrabold text-sm text-slate-900">
+                        {historyRoom.propertyName} — Phòng {historyRoom.roomNumber}
+                      </div>
+                      <div className="text-slate-600">
+                        Địa chỉ: <strong>{[historyRoom.address, historyRoom.district].filter(Boolean).join(", ")}</strong>
+                        {historyRoom.floor ? ` • Tầng ${historyRoom.floor}` : ""}
+                        {historyRoom.area ? ` • ${historyRoom.area}m²` : ""}
+                      </div>
+                      <div className="text-slate-700">
+                        Chủ trọ: <strong className="text-indigo-700">{historyRoom.landlordName || "NDAHOME"}</strong>
+                        {historyRoom.landlordPhone ? ` (${historyRoom.landlordPhone})` : ""}
+                        {historyRoom.contracts?.[0]?.customer && (
+                          <span>
+                            {" "}
+                            • Khách thuê: <strong>{historyRoom.contracts[0].customer.fullName}</strong>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="text-[11px] text-slate-500">Giá thuê phòng</div>
+                      <div className="text-base font-black text-indigo-700">{formatVND(historyRoom.price)}/tháng</div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-gradient-to-br from-indigo-50 to-cyan-50/70 border border-indigo-200 p-4 grid grid-cols-2 gap-2">
+                    <div>
+                      <div className="text-[11px] text-slate-500">Tổng điện đã dùng</div>
+                      <div className="text-sm font-black text-indigo-800">{roomTotalKwh} kWh</div>
+                      <div className="text-[11px] font-bold text-indigo-600">{formatVND(roomTotalElectricMoney)}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">Tổng nước &amp; Số kỳ</div>
+                      <div className="text-sm font-black text-cyan-800">{roomTotalWaterM3} m³</div>
+                      <div className="text-[11px] font-bold text-slate-600">{roomHistoryList.length} kỳ hóa đơn</div>
+                    </div>
+                  </div>
+                </div>
+
+                {roomHistoryList.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-slate-500 rounded-2xl border border-dashed border-slate-200">
+                    Phòng này chưa có lịch sử chốt Điện – Nước nào. Hãy chọn phòng ở biểu mẫu bên trên để lưu kỳ đầu tiên.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {roomHistoryList.map((item) => {
+                      const kwh = Math.max(0, item.newElectric - item.oldElectric);
+                      const elecMoney = kwh * item.electricRate;
+                      const m3 = Math.max(0, item.newWater - item.oldWater);
+                      const waterMoney = m3 * item.waterRate;
+                      return (
+                        <div
+                          key={item.id}
+                          className="rounded-2xl border border-slate-200 bg-white p-4 space-y-3 shadow-2xs hover:border-indigo-300 transition"
+                        >
+                          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                            <div>
+                              <span className="px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white font-mono text-xs font-extrabold">
+                                Kỳ {item.monthKey}
+                              </span>
+                              <span
+                                className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  item.isPaid
+                                    ? "bg-emerald-100 text-emerald-700"
+                                    : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {item.isPaid ? "Đã thanh toán" : "Chờ thanh toán"}
+                              </span>
+                            </div>
+                            <div className="text-sm font-black text-emerald-700 tabular-nums">
+                              {formatVND(item.totalAmount)}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 text-xs">
+                            <div className="p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-100">
+                              <div className="font-bold text-indigo-900 flex items-center gap-1">
+                                <Zap className="w-3.5 h-3.5 text-indigo-600" /> Tiền điện: {formatVND(elecMoney)}
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5 font-mono">
+                                Cũ {item.oldElectric} → Mới {item.newElectric} ({kwh} kWh)
+                              </div>
+                            </div>
+                            <div className="p-2.5 rounded-xl bg-cyan-50/60 border border-cyan-100">
+                              <div className="font-bold text-sky-900 flex items-center gap-1">
+                                <Droplets className="w-3.5 h-3.5 text-cyan-600" /> Tiền nước: {formatVND(waterMoney)}
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5 font-mono">
+                                Cũ {item.oldWater} → Mới {item.newWater} ({m3} m³)
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Hình chụp 2 đồng hồ Cũ - Mới */}
+                          {(item.oldElectricImg || item.newElectricImg || item.oldWaterImg || item.newWaterImg) && (
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              {[
+                                { label: `Điện cũ (${item.oldElectric})`, url: item.oldElectricImg },
+                                { label: `Điện mới (${item.newElectric})`, url: item.newElectricImg },
+                                { label: `Nước cũ (${item.oldWater})`, url: item.oldWaterImg },
+                                { label: `Nước mới (${item.newWater})`, url: item.newWaterImg },
+                              ]
+                                .filter((p) => Boolean(p.url))
+                                .map((photo) => (
+                                  <div
+                                    key={photo.label}
+                                    onClick={() => setZoomImageUrl(photo.url || null)}
+                                    className="rounded-xl border border-slate-200 p-1 bg-slate-50 cursor-pointer hover:border-indigo-400"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                      src={photo.url || ""}
+                                      alt={photo.label}
+                                      className="w-full h-16 object-cover rounded-lg"
+                                    />
+                                    <div className="text-[10px] text-center font-semibold text-slate-700 mt-1 truncate">
+                                      {photo.label}
+                                    </div>
+                                  </div>
+                                ))}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-slate-100">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                applyRoomSelection(item.roomId, item.monthKey);
+                                window.scrollTo({ top: 260, behavior: "smooth" });
+                              }}
+                              className="px-2.5 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-[11px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Pencil className="w-3 h-3" /> Chỉnh sửa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setPreviewBill(enrichBillWithRoomInfo(item))}
+                              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-500 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-xs cursor-pointer"
+                            >
+                              <Printer className="w-3 h-3" /> Xem Hóa đơn &amp; Ảnh đồng hồ
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            ) : (
+              <div className="p-8 text-center text-xs text-slate-500">
+                Hãy chọn một phòng để xem thông tin Chủ trọ và lịch sử Điện – Nước chi tiết.
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* All Bills Table */}
+        <div className="bg-white rounded-3xl border border-slate-200 overflow-x-auto shadow-sm">
+          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm font-extrabold text-slate-900">
+              Bảng tổng hợp Hóa đơn Điện – Nước toàn hệ thống ({visibleBills.length})
+            </div>
             <div className="flex flex-wrap items-center gap-2 text-xs">
-              <label className="inline-flex items-center gap-1.5 text-neutral-600">
+              <label className="inline-flex items-center gap-1.5 text-slate-600">
                 Hạn thu ngày:
                 <input
                   type="number"
@@ -576,13 +1447,13 @@ export default function LandlordUtilitiesPage() {
                     setDueDay(v);
                     localStorage.setItem("ndahome_landlord_due_day", String(v));
                   }}
-                  className="w-14 border border-neutral-300 rounded-lg px-2 py-1 text-center font-bold"
+                  className="w-14 border border-slate-300 rounded-lg px-2 py-1 text-center font-bold"
                 />
               </label>
               <select
                 value={filterMonth}
                 onChange={(e) => setFilterMonth(e.target.value)}
-                className="border border-neutral-300 rounded-xl px-3 py-1.5 text-xs bg-white font-medium"
+                className="border border-slate-300 rounded-xl px-3 py-1.5 text-xs bg-white font-medium"
               >
                 <option value="ALL">Tất cả các tháng</option>
                 {Array.from(new Set(utilities.map((u) => u.monthKey))).map((m) => (
@@ -596,132 +1467,176 @@ export default function LandlordUtilitiesPage() {
           <table className="w-full text-xs">
             <thead className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-cyan-200">
               <tr>
-                <th className="px-5 py-3.5 text-left font-bold">Tháng</th>
-                <th className="px-5 py-3.5 text-left font-bold">Phòng</th>
-                <th className="px-5 py-3.5 text-right font-bold">Tiền phòng</th>
-                <th className="px-5 py-3.5 text-right font-bold">Điện (số)</th>
-                <th className="px-5 py-3.5 text-right font-bold">Nước (m³)</th>
-                <th className="px-5 py-3.5 text-right font-bold">Phí DV</th>
-                <th className="px-5 py-3.5 text-right font-bold">Tổng cộng</th>
-                <th className="px-5 py-3.5 text-center font-bold">Trạng thái</th>
-                <th className="px-5 py-3.5 text-right font-bold">Phiếu báo</th>
+                <th className="px-4 py-3.5 text-left font-bold">Tháng</th>
+                <th className="px-4 py-3.5 text-left font-bold">Phòng &amp; Chủ trọ</th>
+                <th className="px-4 py-3.5 text-right font-bold">Tiền phòng</th>
+                <th className="px-4 py-3.5 text-right font-bold">Điện (Cũ → Mới)</th>
+                <th className="px-4 py-3.5 text-right font-bold">Nước (Cũ → Mới)</th>
+                <th className="px-4 py-3.5 text-center font-bold">Ảnh đồng hồ</th>
+                <th className="px-4 py-3.5 text-right font-bold">Tổng cộng</th>
+                <th className="px-4 py-3.5 text-center font-bold">Trạng thái</th>
+                <th className="px-4 py-3.5 text-right font-bold">Thao tác</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-neutral-100">
+            <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="px-5 py-10 text-center text-neutral-500">
+                  <td colSpan={9} className="px-5 py-10 text-center text-slate-500">
                     Đang tải dữ liệu...
                   </td>
                 </tr>
               ) : visibleBills.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-5 py-12 text-center text-neutral-500">
-                    Chưa có phiếu điện nước nào. Hãy chọn Quận → Khu nhà → Phòng ở trên để chốt chỉ số tháng.
+                  <td colSpan={9} className="px-5 py-12 text-center text-slate-500">
+                    Chưa có phiếu điện nước nào. Hãy chọn Quận → Khu nhà → Phòng ở trên để quét đồng hồ &amp; chốt chỉ số tháng.
                   </td>
                 </tr>
               ) : (
                 visibleBills.map((u) => {
                   const overdue = isBillOverdue(u);
+                  const enriched = enrichBillWithRoomInfo(u);
+                  const photoCount = [
+                    u.oldElectricImg,
+                    u.newElectricImg,
+                    u.oldWaterImg,
+                    u.newWaterImg,
+                  ].filter(Boolean).length;
+
                   return (
-                  <tr key={u.id} className={`transition-colors ${overdue ? "bg-rose-50/40 hover:bg-rose-50/70" : "hover:bg-amber-50/40"}`}>
-                    <td className="px-5 py-3.5 font-mono font-extrabold text-amber-700">{u.monthKey}</td>
-                    <td className="px-5 py-3.5 font-bold text-neutral-900">{u.roomLabel}</td>
-                    <td className="px-5 py-3.5 text-right tabular-nums">{formatVND(u.roomRent)}</td>
-                    <td className="px-5 py-3.5 text-right tabular-nums">
-                      {Math.max(0, u.newElectric - u.oldElectric)} kWh (
-                      {formatVND(Math.max(0, u.newElectric - u.oldElectric) * u.electricRate)})
-                    </td>
-                    <td className="px-5 py-3.5 text-right tabular-nums">
-                      {Math.max(0, u.newWater - u.oldWater)} m³ (
-                      {formatVND(Math.max(0, u.newWater - u.oldWater) * u.waterRate)})
-                    </td>
-                    <td className="px-5 py-3.5 text-right tabular-nums">{formatVND(u.serviceFee)}</td>
-                    <td className="px-5 py-3.5 text-right tabular-nums font-extrabold text-emerald-700">
-                      {formatVND(u.totalAmount)}
-                    </td>
-                    <td className="px-5 py-3.5 text-center">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await fetch("/api/landlord/extras", {
-                            method: "PATCH",
-                            headers: { "Content-Type": "application/json" },
-                            body: JSON.stringify({ type: "TOGGLE_UTILITY_PAID", id: u.id }),
-                          });
-                          loadData();
-                        }}
-                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition ${
-                          u.isPaid
-                            ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
-                            : overdue
-                              ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
-                              : "bg-amber-100 text-amber-800 hover:bg-amber-200"
-                        }`}
-                      >
-                        {u.isPaid ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
-                        {u.isPaid ? "Đã thu" : overdue ? "Quá hạn thu" : "Chưa thu"}
-                      </button>
-                    </td>
-                    <td className="px-5 py-3.5 text-right">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewBill({
-                            ...u,
-                            bankCode: bankInfo.bankCode,
-                            accountNo: bankInfo.accountNo,
-                            accountName: bankInfo.accountName,
-                          })
-                        }
-                        className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Printer className="w-3 h-3" /> Phiếu PDF
-                      </button>
-                    </td>
-                  </tr>
-                );
+                    <tr
+                      key={u.id}
+                      className={`transition-colors ${
+                        overdue ? "bg-rose-50/40 hover:bg-rose-50/70" : "hover:bg-indigo-50/40"
+                      }`}
+                    >
+                      <td className="px-4 py-3.5 font-mono font-extrabold text-indigo-700">{u.monthKey}</td>
+                      <td className="px-4 py-3.5">
+                        <div className="font-bold text-slate-900">{u.roomLabel}</div>
+                        <div className="text-[11px] text-slate-500">
+                          Chủ trọ: {enriched.landlordName || "NDAHOME"}
+                          {enriched.landlordPhone ? ` • ${enriched.landlordPhone}` : ""}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-right tabular-nums">{formatVND(u.roomRent)}</td>
+                      <td className="px-4 py-3.5 text-right tabular-nums">
+                        <div className="font-semibold text-slate-900">
+                          {u.oldElectric} → {u.newElectric} ({Math.max(0, u.newElectric - u.oldElectric)} kWh)
+                        </div>
+                        <div className="text-[11px] text-indigo-700 font-bold">
+                          {formatVND(Math.max(0, u.newElectric - u.oldElectric) * u.electricRate)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-right tabular-nums">
+                        <div className="font-semibold text-slate-900">
+                          {u.oldWater} → {u.newWater} ({Math.max(0, u.newWater - u.oldWater)} m³)
+                        </div>
+                        <div className="text-[11px] text-cyan-700 font-bold">
+                          {formatVND(Math.max(0, u.newWater - u.oldWater) * u.waterRate)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        {photoCount > 0 ? (
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                            {photoCount} ảnh đồng hồ
+                          </span>
+                        ) : (
+                          <span className="text-[10px] text-slate-400">Chưa đính kèm</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3.5 text-right tabular-nums font-extrabold text-emerald-700">
+                        {formatVND(u.totalAmount)}
+                      </td>
+                      <td className="px-4 py-3.5 text-center">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await fetch("/api/landlord/extras", {
+                              method: "PATCH",
+                              headers: { "Content-Type": "application/json" },
+                              body: JSON.stringify({ type: "TOGGLE_UTILITY_PAID", id: u.id }),
+                            });
+                            loadData();
+                          }}
+                          className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition ${
+                            u.isPaid
+                              ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
+                              : overdue
+                                ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
+                                : "bg-amber-100 text-amber-800 hover:bg-amber-200"
+                          }`}
+                        >
+                          {u.isPaid ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                          {u.isPaid ? "Đã thu" : overdue ? "Quá hạn thu" : "Chưa thu"}
+                        </button>
+                      </td>
+                      <td className="px-4 py-3.5 text-right space-x-1.5 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHistoryRoomId(u.roomId);
+                            document.getElementById("room-utility-history")?.scrollIntoView({ behavior: "smooth" });
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <History className="w-3 h-3" /> Lịch sử
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewBill(enriched)}
+                          className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Printer className="w-3 h-3" /> Hóa đơn PDF
+                        </button>
+                      </td>
+                    </tr>
+                  );
                 })
               )}
             </tbody>
           </table>
         </div>
 
-        {/* Modal Xem trước & In Phiếu báo tiền phòng PDF kèm VietQR */}
+        {/* Modal Xem trước & In Hóa đơn Điện Nước PDF (kèm Thông tin Chủ trọ, Ảnh đồng hồ & VietQR) */}
         {previewBill && (
-          <div className="fixed inset-0 z-50 bg-black/65 flex items-center justify-center p-4">
-            <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl">
-              <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-neutral-200 bg-neutral-50">
-                <div className="font-bold text-sm text-neutral-900">
-                  Phiếu báo tiền phòng {previewBill.monthKey} — {previewBill.roomLabel}
+          <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-indigo-200">
+              <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-slate-900 via-indigo-950 to-sky-950 text-white">
+                <div className="font-bold text-sm">
+                  Hóa đơn Điện – Nước tháng {previewBill.monthKey} — {previewBill.roomLabel}
                 </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => printUtilityBillPdf(previewBill)}
-                    className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 text-white border border-indigo-500/30 shadow-sm shadow-indigo-500/20 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 via-sky-500 to-indigo-600 text-white shadow-sm text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Printer className="w-3.5 h-3.5" /> In / Lưu PDF gửi Zalo
+                    <Printer className="w-3.5 h-3.5" /> In / Tải PDF gửi Zalo khách
                   </button>
                   <button
                     type="button"
                     onClick={() => setPreviewBill(null)}
-                    className="p-1.5 hover:bg-neutral-200 rounded-xl cursor-pointer"
+                    className="p-1.5 hover:bg-white/15 rounded-xl cursor-pointer text-white"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
               </div>
-              <div className="p-4 overflow-y-auto bg-neutral-100">
+              <div className="p-4 overflow-y-auto bg-slate-100">
                 <iframe
-                  title="Phiếu báo tiền phòng PDF"
+                  title="Hóa đơn tiền phòng và điện nước PDF"
                   srcDoc={buildUtilityBillHtml(previewBill)}
-                  className="w-full h-[64vh] bg-white rounded-xl shadow border border-neutral-300"
+                  className="w-full h-[68vh] bg-white rounded-xl shadow border border-slate-300"
                 />
               </div>
             </div>
           </div>
         )}
+
+        <AttachmentPreviewModal
+          url={zoomImageUrl}
+          title="Ảnh chụp mặt đồng hồ Điện – Nước thực tế"
+          onClose={() => setZoomImageUrl(null)}
+        />
       </div>
     </AppShell>
   );

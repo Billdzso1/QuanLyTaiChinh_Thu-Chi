@@ -3,6 +3,19 @@
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
 import { RoomStatusFilterSelect } from "@/components/RoomStatusFilterSelect";
+import { FloodWarningCenter, FloodAlertsPayload } from "@/components/FloodWarningCenter";
+import {
+  VehicleSafetyFilterBar,
+  FloodProfileBadge,
+  FloodProfileConfigModal,
+} from "@/components/FloodSafetyComponents";
+import {
+  FloodSafetyProfile,
+  FloodSafetyStore,
+  VehicleSafetyFilter,
+  resolveRoomFloodProfile,
+  isRoomSafeForVehicle,
+} from "@/lib/floodSafety";
 import { buildDepositReceiptHtml, printDepositReceiptPdf, DepositReceiptData } from "@/lib/depositReceiptPrint";
 import { exportToExcel } from "@/lib/export";
 import { formatVND, formatShortVND, formatDate } from "@/lib/finance";
@@ -143,6 +156,16 @@ export default function LandlordPortalPage() {
   const [filterDistrict, setFilterDistrict] = useState("ALL");
   const [filterPropertyId, setFilterPropertyId] = useState("ALL");
   const [filterStatus, setFilterStatus] = useState("ALL");
+  const [vehicleFilter, setVehicleFilter] = useState<VehicleSafetyFilter>("ALL");
+  const [floodProfiles, setFloodProfiles] = useState<FloodSafetyStore>({ byProperty: {}, byRoom: {} });
+  const [floodAlerts, setFloodAlerts] = useState<FloodAlertsPayload | null>(null);
+  const [floodConfigTarget, setFloodConfigTarget] = useState<{
+    targetType: "PROPERTY" | "ROOM";
+    targetId: string;
+    targetTitle: string;
+    profile: FloodSafetyProfile;
+    hasRoomOverride?: boolean;
+  } | null>(null);
 
   const [issues, setIssues] = useState<
     { id: string; roomId: string; roomLabel: string; title: string; cost: number; status: "OPEN" | "DONE"; createdAt: string }[]
@@ -194,7 +217,12 @@ export default function LandlordPortalPage() {
 
   async function loadData() {
     setLoading(true);
-    const [res, extRes] = await Promise.all([fetch("/api/landlord"), fetch("/api/landlord/extras")]);
+    const [res, extRes, fsRes, faRes] = await Promise.all([
+      fetch("/api/landlord"),
+      fetch("/api/landlord/extras"),
+      fetch("/api/flood-safety"),
+      fetch("/api/flood-alerts"),
+    ]);
     if (res.ok) setData(await res.json());
     if (extRes.ok) {
       const ext = await extRes.json();
@@ -202,6 +230,13 @@ export default function LandlordPortalPage() {
       setVacatingNotices(ext.vacatingNotices || []);
       setUtilities(ext.utilities || []);
       setOperatingExpenses(ext.operatingExpenses || []);
+    }
+    if (fsRes.ok) {
+      const fs = await fsRes.json();
+      if (fs.profiles) setFloodProfiles(fs.profiles);
+    }
+    if (faRes.ok) {
+      setFloodAlerts(await faRes.json());
     }
     setLoading(false);
   }
@@ -354,6 +389,11 @@ export default function LandlordPortalPage() {
     if (filterDistrict !== "ALL" && r.district !== filterDistrict) return false;
     if (filterPropertyId !== "ALL" && r.propertyId !== filterPropertyId) return false;
     if (filterStatus !== "ALL" && r.status !== filterStatus) return false;
+    const roomProfile = resolveRoomFloodProfile(floodProfiles, r);
+    const activeRep = (floodAlerts?.activeReports || []).find(
+      (rep) => rep.propertyId === r.propertyId || rep.propertyName.toLowerCase() === r.propertyName.toLowerCase()
+    );
+    if (!isRoomSafeForVehicle(roomProfile, vehicleFilter, activeRep?.estimatedCm)) return false;
     if (searchQuery.trim()) {
       const q = searchQuery.trim().toLowerCase();
       const customerName = r.contracts[0]?.customer.fullName?.toLowerCase() || "";
@@ -550,6 +590,13 @@ export default function LandlordPortalPage() {
           </div>
         )}
 
+        {/* Trung tâm Cảnh báo Mưa - Triều cường TP.HCM & Báo ngập khu trọ 1 chạm */}
+        <FloodWarningCenter
+          portalContext="LANDLORD"
+          externalData={floodAlerts}
+          onDataUpdated={setFloodAlerts}
+        />
+
         {/* Expiring contracts alert */}
         {expiringContracts.length > 0 && (
           <div className="rounded-2xl bg-gradient-to-r from-amber-50 via-orange-50 to-amber-50 border border-amber-300 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-950 shadow-sm">
@@ -662,6 +709,13 @@ export default function LandlordPortalPage() {
               <RoomStatusFilterSelect value={filterStatus} onChange={setFilterStatus} />
             </div>
 
+            <VehicleSafetyFilterBar
+              value={vehicleFilter}
+              onChange={setVehicleFilter}
+              matchedCount={filteredRooms.length}
+              totalCount={data.rooms.length}
+            />
+
             {filteredRooms.length === 0 ? (
               <div className="p-14 text-center text-sm text-neutral-500 bg-white rounded-3xl border border-neutral-200 shadow-sm">
                 Chưa có phòng nào phù hợp bộ lọc. Hãy thử xóa bộ lọc hoặc bấm <strong>Thêm Phòng mới</strong>.
@@ -758,6 +812,32 @@ export default function LandlordPortalPage() {
                               ))}
                             </div>
                           )}
+
+                          {(() => {
+                            const rProfile = resolveRoomFloodProfile(floodProfiles, r);
+                            const activeRep = (floodAlerts?.activeReports || []).find(
+                              (rep) =>
+                                rep.propertyId === r.propertyId ||
+                                rep.propertyName.toLowerCase() === r.propertyName.toLowerCase()
+                            );
+                            return (
+                              <div className="pt-1">
+                                <FloodProfileBadge
+                                  profile={rProfile}
+                                  activeReport={activeRep}
+                                  onEditClick={() =>
+                                    setFloodConfigTarget({
+                                      targetType: "ROOM",
+                                      targetId: r.id,
+                                      targetTitle: `${r.propertyName} — Phòng ${r.roomNumber}`,
+                                      profile: rProfile,
+                                      hasRoomOverride: Boolean(floodProfiles.byRoom[r.id]),
+                                    })
+                                  }
+                                />
+                              </div>
+                            );
+                          })()}
 
                           {activeContract && (r.status === "RESERVED" || r.status === "RENTED") && (
                             <div className="p-2.5 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50/70 border border-amber-200 text-[11px] text-amber-950 flex items-center justify-between gap-2">
@@ -902,6 +982,34 @@ export default function LandlordPortalPage() {
                       />
                     </div>
                   </div>
+
+                  {(() => {
+                    const pProfile = resolveRoomFloodProfile(
+                      floodProfiles,
+                      { id: `prop-${p.id}`, propertyId: p.id, district: p.district },
+                      p.id
+                    );
+                    const activeRep = (floodAlerts?.activeReports || []).find(
+                      (rep) =>
+                        rep.propertyId === p.id || rep.propertyName.toLowerCase() === p.name.toLowerCase()
+                    );
+                    return (
+                      <div className="p-3 rounded-2xl bg-slate-50/80 border border-slate-200/90">
+                        <FloodProfileBadge
+                          profile={pProfile}
+                          activeReport={activeRep}
+                          onEditClick={() =>
+                            setFloodConfigTarget({
+                              targetType: "PROPERTY",
+                              targetId: p.id,
+                              targetTitle: `${p.name} (${p.district})`,
+                              profile: pProfile,
+                            })
+                          }
+                        />
+                      </div>
+                    );
+                  })()}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-neutral-100 text-xs">
                     <div className="inline-flex items-center gap-1.5 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl text-neutral-800">
@@ -1725,6 +1833,19 @@ export default function LandlordPortalPage() {
               </div>
             </div>
           </div>
+        )}
+
+        {floodConfigTarget && (
+          <FloodProfileConfigModal
+            open={Boolean(floodConfigTarget)}
+            targetType={floodConfigTarget.targetType}
+            targetId={floodConfigTarget.targetId}
+            targetTitle={floodConfigTarget.targetTitle}
+            initialProfile={floodConfigTarget.profile}
+            hasRoomOverride={floodConfigTarget.hasRoomOverride}
+            onClose={() => setFloodConfigTarget(null)}
+            onSaved={loadData}
+          />
         )}
       </div>
     </AppShell>

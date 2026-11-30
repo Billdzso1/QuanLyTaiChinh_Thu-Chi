@@ -1,9 +1,10 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect, useState } from "react";
 import { AppShell, CurrentUser } from "@/components/AppShell";
 import { AttachmentPreviewModal } from "@/components/AttachmentPreviewModal";
 import { BudgetsPanel } from "@/components/BudgetsPanel";
+import { SosVendorDirectoryPanel } from "@/components/SosVendorDirectoryPanel";
 import { formatVND, formatDate } from "@/lib/finance";
 import { getStatusLabel, APPROVAL_TYPE_LABELS } from "@/lib/labels";
 import {
@@ -18,6 +19,8 @@ import {
   CheckCircle2,
   X,
   PiggyBank,
+  Wrench,
+  AlertTriangle,
 } from "lucide-react";
 
 interface ExpenseProofItem {
@@ -53,7 +56,7 @@ interface ApprovalItem {
 }
 
 export default function ApprovalsPage() {
-  const [activeTab, setActiveTab] = useState<"APPROVALS" | "BUDGETS">("APPROVALS");
+  const [activeTab, setActiveTab] = useState<"APPROVALS" | "BUDGETS" | "SOS">("APPROVALS");
   const [user, setUser] = useState<CurrentUser | null>(null);
   const [approvals, setApprovals] = useState<ApprovalItem[]>([]);
   const [errMsg, setErrMsg] = useState("");
@@ -92,6 +95,7 @@ export default function ApprovalsPage() {
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search);
       if (sp.get("tab") === "budgets") setActiveTab("BUDGETS");
+      if (sp.get("tab") === "sos") setActiveTab("SOS");
     }
     loadData();
   }, []);
@@ -219,7 +223,7 @@ export default function ApprovalsPage() {
           )}
         </div>
 
-        {/* 2 Tabs */}
+        {/* 3 Tabs */}
         <div className="inline-flex flex-wrap gap-1.5 bg-white p-1.5 rounded-xl border border-neutral-200 shadow-xs">
           <button
             type="button"
@@ -231,6 +235,17 @@ export default function ApprovalsPage() {
             }`}
           >
             <Receipt className="w-4 h-4" /> Đề xuất &amp; Phê duyệt ({approvals.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("SOS")}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-bold transition cursor-pointer ${
+              activeTab === "SOS"
+                ? "bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-500 text-white shadow-sm"
+                : "text-indigo-700 hover:bg-indigo-50"
+            }`}
+          >
+            <Wrench className="w-4 h-4" /> Gọi Thợ &amp; Cứu hộ SOS 24/7 (Niêm yết giá)
           </button>
           <button
             type="button"
@@ -247,6 +262,15 @@ export default function ApprovalsPage() {
 
         {activeTab === "BUDGETS" ? (
           <BudgetsPanel />
+        ) : activeTab === "SOS" ? (
+          <SosVendorDirectoryPanel
+            mode="APPROVALS"
+            canManageVendors={user?.role === "ADMIN"}
+            onDispatched={() => {
+              loadData();
+              setActiveTab("APPROVALS");
+            }}
+          />
         ) : (
           <>
 
@@ -290,6 +314,16 @@ export default function ApprovalsPage() {
                         <span className="px-2 py-0.5 rounded bg-neutral-100 text-neutral-700 text-xs font-medium">
                           {APPROVAL_TYPE_LABELS[a.type] || a.type}
                         </span>
+                        {a.description.includes("[SOS 24/7 • ĐẠT CHUẨN GIÁ TRẦN") && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                            <ShieldCheck className="w-3 h-3" /> SOS 24/7: Đạt chuẩn giá trần niêm yết
+                          </span>
+                        )}
+                        {a.description.includes("[SOS 24/7 • VƯỢT GIÁ TRẦN") && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 text-[11px] font-bold">
+                            <AlertTriangle className="w-3 h-3" /> SOS 24/7: Vượt giá trần (Có giải trình)
+                          </span>
+                        )}
                         <span className="text-xs text-neutral-400">{formatDate(a.createdAt)}</span>
                       </div>
                       <div className="font-semibold text-base text-neutral-900">{a.title}</div>

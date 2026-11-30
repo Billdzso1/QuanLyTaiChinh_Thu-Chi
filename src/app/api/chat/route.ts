@@ -5,6 +5,13 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { getKvJson, setKvJson } from "@/lib/dbStore";
+import { checkSensitiveOrProfaneText } from "@/lib/chatFilter";
+
+export interface ChatReplyRef {
+  id: string;
+  senderName: string;
+  text: string;
+}
 
 export interface ChatMessageItem {
   id: string;
@@ -18,18 +25,37 @@ export interface ChatMessageItem {
   senderAvatar?: string | null;
   text: string;
   imageUrl?: string | null;
+  replyTo?: ChatReplyRef | null;
+  isPinned?: boolean;
+  isSystemNotice?: boolean;
   reactions: Record<string, string[]>; // emoji -> userIds
   createdAt: string;
+}
+
+export interface ChatTypingUser {
+  userId: string;
+  fullName: string;
+  role: string;
+  empType: string;
+  deptName: string;
+  avatar?: string | null;
+  updatedAt: number;
 }
 
 export interface ChatModerationState {
   mutedUntil: Record<string, number>; // userId -> epoch ms (-1 = forever)
   kicked: Record<string, string[]>; // channelId -> userIds[]
+  violationCounts: Record<string, number>; // userId -> số lần vi phạm ngôn từ (1, 2, 3)
 }
 
 interface ChatStore {
   messages: ChatMessageItem[];
   moderation: ChatModerationState;
+}
+
+interface ChatLiveState {
+  presence: Record<string, number>;
+  typing: Record<string, Record<string, ChatTypingUser>>;
 }
 
 const CHAT_FILE = path.join(process.cwd(), "data", "company-chat.json");
@@ -44,6 +70,9 @@ const CHAT_CHANNELS = [
 ];
 
 const CHAT_KV_KEY = "company_chat_store";
+const CHAT_LIVE_KV_KEY = "company_chat_live_state";
+const TYPING_TTL_MS = 8500;
+const ONLINE_TTL_MS = 35000;
 
 function defaultChatStore(): ChatStore {
   return {
@@ -57,12 +86,12 @@ function defaultChatStore(): ChatStore {
         senderRole: "ADMIN",
         senderDept: "Ban Giám đốc",
         senderEmpType: "FULL_TIME",
-        text: "Chào mừng toàn thể nhân sự NDAHOME đến với Nhóm Trao Đổi Nội Bộ! Mọi phòng ban có thể trao đổi công việc, gửi ảnh và thả cảm xúc tại đây.",
-        reactions: { "🎉": [], "👍": [] },
+        text: "Chào mừng toàn thể nhân sự NDAHOME đến với Không Gian Trò Chuyện Nội Bộ! Mọi phòng ban có thể trao đổi công việc sôi nổi, trả lời tin nhắn, gửi ảnh và thả cảm xúc tại đây.",
+        reactions: { "🎉": [], "🔥": [], "❤️": [] },
         createdAt: new Date().toISOString(),
       },
     ],
-    moderation: { mutedUntil: {}, kicked: {} },
+    moderation: { mutedUntil: {}, kicked: {}, violationCounts: {} },
   };
 }
 
@@ -75,6 +104,7 @@ async function readChatStore(): Promise<ChatStore> {
         moderation: {
           mutedUntil: dbData.moderation?.mutedUntil || {},
           kicked: dbData.moderation?.kicked || {},
+          violationCounts: dbData.moderation?.violationCounts || {},
         },
       };
     }
@@ -90,6 +120,7 @@ async function readChatStore(): Promise<ChatStore> {
       moderation: {
         mutedUntil: parsed.moderation?.mutedUntil || {},
         kicked: parsed.moderation?.kicked || {},
+        violationCounts: parsed.moderation?.violationCounts || {},
       },
     };
     await setKvJson(CHAT_KV_KEY, initial).catch(() => undefined);
@@ -105,11 +136,40 @@ async function saveChatStore(store: ChatStore) {
   await setKvJson(CHAT_KV_KEY, store);
 }
 
+async function readLiveState(): Promise<ChatLiveState> {
+  try {
+    const data = await getKvJson<Partial<ChatLiveState>>(CHAT_LIVE_KV_KEY);
+    return {
+      presence: data?.presence || {},
+      typing: data?.typing || {},
+    };
+  } catch {
+    return { presence: {}, typing: {} };
+  }
+}
+
+async function saveLiveState(live: ChatLiveState) {
+  const now = Date.now();
+  for (const [uid, ts] of Object.entries(live.presence)) {
+    if (now - ts > 5 * 60 * 1000) delete live.presence[uid];
+  }
+  for (const ch of Object.keys(live.typing)) {
+    for (const [uid, info] of Object.entries(live.typing[ch] || {})) {
+      if (now - info.updatedAt > TYPING_TTL_MS) {
+        delete live.typing[ch][uid];
+      }
+    }
+  }
+  await setKvJson(CHAT_LIVE_KV_KEY, live).catch(() => undefined);
+}
+
 function getMuteRemaining(mutedUntilVal?: number): { isMuted: boolean; label: string } {
   if (!mutedUntilVal) return { isMuted: false, label: "" };
   if (mutedUntilVal === -1) return { isMuted: true, label: "vô thời hạn" };
   const diff = mutedUntilVal - Date.now();
   if (diff <= 0) return { isMuted: false, label: "" };
+  const secs = Math.ceil(diff / 1000);
+  if (secs < 60) return { isMuted: true, label: `còn ${secs} giây` };
   const mins = Math.ceil(diff / 60000);
   if (mins < 60) return { isMuted: true, label: `còn ${mins} phút` };
   const hours = Math.ceil(mins / 60);
@@ -125,25 +185,57 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const channelId = searchParams.get("channelId") || "GENERAL";
 
-  const [store, members] = await Promise.all([
+  const [store, liveState, members] = await Promise.all([
     readChatStore(),
+    readLiveState(),
     prisma.user.findMany({
       include: { department: true },
       orderBy: { employeeCode: "asc" },
     }),
   ]);
 
+  const now = Date.now();
+  if (now - (liveState.presence[user.id] || 0) > 8000) {
+    liveState.presence[user.id] = now;
+    await saveLiveState(liveState);
+  } else {
+    liveState.presence[user.id] = now;
+  }
+
   const kickedUsers = store.moderation.kicked[channelId] || [];
-  const isKickedHere = user.role !== "ADMIN" && kickedUsers.includes(user.id);
+  const isKickedHere = kickedUsers.includes(user.id);
 
   const visibleMessages = isKickedHere
     ? []
     : store.messages.filter((m) => m.channelId === channelId);
 
+  const channelCounts: Record<string, number> = {};
+  const channelLastMsg: Record<string, { senderName: string; text: string; createdAt: string }> = {};
+  for (const m of store.messages) {
+    channelCounts[m.channelId] = (channelCounts[m.channelId] || 0) + 1;
+    channelLastMsg[m.channelId] = {
+      senderName: m.senderName,
+      text: m.text || (m.imageUrl ? "[Hình ảnh]" : ""),
+      createdAt: m.createdAt,
+    };
+  }
+
+  const typingMap = liveState.typing[channelId] || {};
+  const typingUsers: ChatTypingUser[] = Object.values(typingMap).filter(
+    (t) => now - t.updatedAt < TYPING_TTL_MS
+  );
+
   const myMute = getMuteRemaining(store.moderation.mutedUntil[user.id]);
+  const myViolations = store.moderation.violationCounts[user.id] || 0;
 
   const safeMembers = members.map((m) => {
     const mMute = getMuteRemaining(store.moderation.mutedUntil[m.id]);
+    const lastSeen = liveState.presence[m.id] || 0;
+    const isOnline = m.id === user.id || now - lastSeen < ONLINE_TTL_MS;
+    const isTypingInChannel = Boolean(
+      typingMap[m.id] && now - typingMap[m.id].updatedAt < TYPING_TTL_MS
+    );
+
     return {
       id: m.id,
       employeeCode: m.employeeCode,
@@ -158,15 +250,22 @@ export async function GET(request: Request) {
       isMuted: mMute.isMuted,
       muteLabel: mMute.label,
       isKickedFromChannel: kickedUsers.includes(m.id),
+      violationCount: store.moderation.violationCounts[m.id] || 0,
+      isOnline,
+      isTypingInChannel,
     };
   });
 
   return NextResponse.json({
     channels: CHAT_CHANNELS,
+    channelCounts,
+    channelLastMsg,
     messages: visibleMessages,
+    typingUsers,
     members: safeMembers,
     isKickedHere,
     myMute,
+    myViolations,
   });
 }
 
@@ -178,21 +277,105 @@ export async function POST(request: Request) {
   const channelId = String(body.channelId || "GENERAL");
   const text = String(body.text || "").trim();
   const imageUrl = body.imageUrl ? String(body.imageUrl) : null;
+  const replyTo: ChatReplyRef | null =
+    body.replyTo && body.replyTo.id
+      ? {
+          id: String(body.replyTo.id),
+          senderName: String(body.replyTo.senderName || ""),
+          text: String(body.replyTo.text || "").slice(0, 140),
+        }
+      : null;
 
   if (!text && !imageUrl) {
     return NextResponse.json({ error: "Vui lòng nhập nội dung hoặc chọn ảnh" }, { status: 400 });
   }
 
-  const store = await readChatStore();
+  const [store, liveState] = await Promise.all([readChatStore(), readLiveState()]);
   const kickedUsers = store.moderation.kicked[channelId] || [];
-  if (user.role !== "ADMIN" && kickedUsers.includes(user.id)) {
-    return NextResponse.json({ error: "Bạn đã bị Admin mời khỏi kênh chat này." }, { status: 403 });
+  if (kickedUsers.includes(user.id)) {
+    return NextResponse.json({ error: "Bạn đã bị mời khỏi kênh chat này." }, { status: 403 });
   }
 
   const myMute = getMuteRemaining(store.moderation.mutedUntil[user.id]);
-  if (user.role !== "ADMIN" && myMute.isMuted) {
+  if (myMute.isMuted) {
     return NextResponse.json(
-      { error: `Bạn đang bị Admin tạm cấm nhắn tin (${myMute.label}).` },
+      { error: `Bạn đang bị tạm cấm nhắn tin (${myMute.label}).` },
+      { status: 403 }
+    );
+  }
+
+  // BỘ LỌC TỰ ĐỘNG NGÔN TỪ NHẠY CẢM / TỤC TĨU (3 CẤP ĐỘ: 5 PHÚT -> 1 TIẾNG -> KICK KHỎI NHÓM)
+  const profanity = checkSensitiveOrProfaneText(text);
+  if (profanity.violated) {
+    const prevStrikes = store.moderation.violationCounts[user.id] || 0;
+    const nextStrike = prevStrikes + 1;
+    store.moderation.violationCounts[user.id] = nextStrike;
+
+    if (liveState.typing[channelId]?.[user.id]) {
+      delete liveState.typing[channelId][user.id];
+    }
+
+    let userPenaltyError = "";
+    let systemAlertText = "";
+
+    if (nextStrike === 1) {
+      store.moderation.mutedUntil[user.id] = Date.now() + 5 * 60 * 1000; // Lần 1: Cấm chat 5 phút
+      userPenaltyError =
+        "🛡️ Hệ thống phát hiện từ ngữ nhạy cảm/tục tĩu! Vi phạm lần 1/3: Tin nhắn đã bị chặn và bạn bị cấm chat 5 phút.";
+      systemAlertText = `🛡️ [LÁ CHẮN VĂN HÓA NDAHOME] Đã tự động chặn 1 tin nhắn chứa ngôn từ không phù hợp từ ${user.fullName} • Kỷ luật lần 1/3: Tạm cấm chat 5 phút.`;
+    } else if (nextStrike === 2) {
+      store.moderation.mutedUntil[user.id] = Date.now() + 60 * 60 * 1000; // Lần 2: Cấm chat 1 tiếng
+      userPenaltyError =
+        "⚠️ Cảnh báo nghiêm trọng! Vi phạm ngôn từ lần 2/3: Bạn bị cấm chat 1 tiếng. Tái phạm lần 3 sẽ bị Kick khỏi nhóm!";
+      systemAlertText = `⚠️ [LÁ CHẮN VĂN HÓA NDAHOME] Chặn tin nhắn vi phạm ngôn từ của ${user.fullName} • Kỷ luật lần 2/3: Cấm chat 1 tiếng (Tái phạm lần 3 sẽ tự động Kick khỏi nhóm).`;
+    } else {
+      // Lần 3: Tự động Kick khỏi nhóm chat hiện tại
+      delete store.moderation.mutedUntil[user.id];
+      const currentKicked = store.moderation.kicked[channelId] || [];
+      if (!currentKicked.includes(user.id)) {
+        store.moderation.kicked[channelId] = [...currentKicked, user.id];
+      }
+      userPenaltyError =
+        "🚫 Vi phạm ngôn từ lần 3/3: Bạn đã bị Hệ thống tự động Kick khỏi nhóm chat này!";
+      systemAlertText = `🚫 [LÁ CHẮN VĂN HÓA NDAHOME] Thành viên ${user.fullName} đã bị hệ thống tự động MỜI KHỎI KÊNH (Kick) do vi phạm ngôn từ nhạy cảm/tục tĩu lần 3/3.`;
+    }
+
+    store.messages.push({
+      id: `sys-mod-${Date.now()}`,
+      channelId,
+      senderId: "system",
+      senderName: "Lá Chắn Văn Hóa NDAHOME",
+      senderCode: "MOD",
+      senderRole: "ADMIN",
+      senderDept: "Kiểm duyệt Tự động",
+      senderEmpType: "FULL_TIME",
+      text: systemAlertText,
+      isSystemNotice: true,
+      reactions: {},
+      createdAt: new Date().toISOString(),
+    });
+    if (store.messages.length > 500) {
+      store.messages = store.messages.slice(-500);
+    }
+
+    await Promise.all([
+      saveChatStore(store),
+      saveLiveState(liveState),
+      logAudit({
+        userId: user.id,
+        action: `CHAT_AUTO_MOD_STRIKE_${Math.min(3, nextStrike)}`,
+        entity: "User",
+        entityId: user.id,
+        details: `${user.fullName} vi phạm từ nhạy cảm tại kênh ${channelId} (Lần ${nextStrike}/3)`,
+      }),
+    ]);
+
+    return NextResponse.json(
+      {
+        error: userPenaltyError,
+        code: "PROFANITY_STRIKE",
+        strike: nextStrike,
+      },
       { status: 403 }
     );
   }
@@ -210,6 +393,7 @@ export async function POST(request: Request) {
       senderAvatar: user.avatar,
       text,
       imageUrl,
+      replyTo,
       reactions: {},
       createdAt: new Date().toISOString(),
     };
@@ -218,7 +402,13 @@ export async function POST(request: Request) {
     if (store.messages.length > 500) {
       store.messages = store.messages.slice(-500);
     }
-    await saveChatStore(store);
+
+    if (liveState.typing[channelId]?.[user.id]) {
+      delete liveState.typing[channelId][user.id];
+    }
+    liveState.presence[user.id] = Date.now();
+
+    await Promise.all([saveChatStore(store), saveLiveState(liveState)]);
 
     return NextResponse.json({ message: newMsg }, { status: 201 });
   } catch (err) {
@@ -232,6 +422,32 @@ export async function PATCH(request: Request) {
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const body = await request.json();
+
+  if (body.action === "TYPING") {
+    const ch = String(body.channelId || "GENERAL");
+    const isTyping = Boolean(body.isTyping);
+    const live = await readLiveState();
+    live.presence[user.id] = Date.now();
+    if (!live.typing[ch]) live.typing[ch] = {};
+
+    if (isTyping) {
+      live.typing[ch][user.id] = {
+        userId: user.id,
+        fullName: user.fullName,
+        role: user.role,
+        empType: user.employmentType || "FULL_TIME",
+        deptName: user.department?.name || "NDAHOME",
+        avatar: user.avatar,
+        updatedAt: Date.now(),
+      };
+    } else {
+      delete live.typing[ch][user.id];
+    }
+
+    await saveLiveState(live);
+    return NextResponse.json({ ok: true });
+  }
+
   const store = await readChatStore();
 
   if (body.action === "REACT") {
@@ -245,6 +461,14 @@ export async function PATCH(request: Request) {
     } else {
       msg.reactions[emoji] = [...currentList, user.id];
     }
+    await saveChatStore(store);
+    return NextResponse.json({ message: msg });
+  }
+
+  if (body.action === "PIN_MSG") {
+    const msg = store.messages.find((m) => m.id === body.messageId);
+    if (!msg) return NextResponse.json({ error: "Not found" }, { status: 404 });
+    msg.isPinned = !msg.isPinned;
     await saveChatStore(store);
     return NextResponse.json({ message: msg });
   }
@@ -266,6 +490,19 @@ export async function PATCH(request: Request) {
   }
 
   const targetUserId = String(body.targetUserId || "");
+
+  // Cho phép Giám đốc reset vi phạm / gỡ phạt cho bất kỳ ai (kể cả chính mình khi test tính năng)
+  if (body.action === "RESET_VIOLATIONS") {
+    const uid = targetUserId || user.id;
+    delete store.moderation.mutedUntil[uid];
+    delete store.moderation.violationCounts[uid];
+    for (const ch of Object.keys(store.moderation.kicked)) {
+      store.moderation.kicked[ch] = (store.moderation.kicked[ch] || []).filter((id) => id !== uid);
+    }
+    await saveChatStore(store);
+    return NextResponse.json({ ok: true });
+  }
+
   if (!targetUserId || targetUserId === user.id) {
     return NextResponse.json({ error: "Không thể thực hiện trên tài khoản này" }, { status: 400 });
   }
@@ -312,6 +549,7 @@ export async function PATCH(request: Request) {
     const ch = String(body.channelId || "GENERAL");
     const list = store.moderation.kicked[ch] || [];
     store.moderation.kicked[ch] = list.filter((id) => id !== targetUserId);
+    delete store.moderation.violationCounts[targetUserId];
     await saveChatStore(store);
     return NextResponse.json({ ok: true });
   }

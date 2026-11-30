@@ -99,6 +99,98 @@
   animation: nda-page-enter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes nda-typing-wave {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0) scale(0.92);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-5px) scale(1.18);
+    opacity: 1;
+  }
+}
+
+.nda-typing-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  animation: nda-typing-wave 1.25s infinite ease-in-out;
+}
+
+.nda-typing-dot-1 {
+  animation-delay: 0ms;
+}
+
+.nda-typing-dot-2 {
+  animation-delay: 160ms;
+}
+
+.nda-typing-dot-3 {
+  animation-delay: 320ms;
+}
+
+@keyframes nda-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.nda-bubble-in {
+  animation: nda-bubble-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes nda-shimmer-border {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.nda-celebrate-bubble {
+  background-size: 200% 200%;
+  animation: nda-bubble-in 0.28s cubic-bezier(0.22, 1, 0.36, 1) both, nda-shimmer-border 4s ease infinite;
+}
+
+@keyframes nda-jumbo-pop {
+  0% {
+    transform: scale(0.6) rotate(-6deg);
+    opacity: 0;
+  }
+  70% {
+    transform: scale(1.12) rotate(3deg);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+}
+
+.nda-jumbo-emoji {
+  animation: nda-jumbo-pop 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 @media print {
   aside,
   header,
