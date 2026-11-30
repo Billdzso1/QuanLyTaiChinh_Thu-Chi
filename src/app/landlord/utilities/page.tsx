@@ -242,21 +242,63 @@ export default function LandlordUtilitiesPage() {
       fetch("/api/landlord/extras", { cache: "no-store" }),
     ]).then(async ([landlordRes, extRes]) => {
       if (!active) return;
+      let loadedRooms: RoomOption[] = [];
+      let loadedBills: UtilityBill[] = [];
+      let loadedRates: typeof propertyRates = [];
       if (landlordRes.ok) {
         const ld = await landlordRes.json();
-        setRooms(ld.rooms || []);
-        if (ld.rooms?.[0]?.id) {
-          setHistoryRoomId((prev) => prev || ld.rooms[0].id);
-        }
-        if (ld.rooms?.[0]?.propertyId) {
-          setBulkPropertyId((prev) => prev || ld.rooms[0].propertyId);
+        loadedRooms = ld.rooms || [];
+        setRooms(loadedRooms);
+        if (loadedRooms?.[0]?.propertyId) {
+          setBulkPropertyId((prev) => prev || loadedRooms[0].propertyId);
         }
       }
       if (extRes.ok) {
         const ext = await extRes.json();
-        setUtilities(ext.utilities || []);
-        setPropertyRates(ext.propertyRates || []);
+        loadedBills = ext.utilities || [];
+        loadedRates = ext.propertyRates || [];
+        setUtilities(loadedBills);
+        setPropertyRates(loadedRates);
         if (ext.tieredPricing) setTieredPricing(ext.tieredPricing);
+      }
+      // Nếu điều hướng từ trang Toàn bộ Hóa đơn (/landlord/utilities/bills?roomId=...&monthKey=...)
+      if (typeof window !== "undefined") {
+        const sp = new URLSearchParams(window.location.search);
+        const qRoomId = sp.get("roomId") || "";
+        const qMonth = sp.get("monthKey") || "";
+        if (qRoomId && loadedRooms.some((rm) => rm.id === qRoomId)) {
+          const matched = loadedBills.find((b) => b.roomId === qRoomId && (!qMonth || b.monthKey === qMonth));
+          const rm = loadedRooms.find((item) => item.id === qRoomId);
+          const rate = rm ? loadedRates.find((pr) => pr.propertyId === rm.propertyId) : undefined;
+          setHistoryRoomId(qRoomId);
+          if (matched) {
+            setForm({
+              roomId: qRoomId,
+              monthKey: matched.monthKey,
+              oldElectric: String(matched.oldElectric),
+              newElectric: String(matched.newElectric),
+              electricRate: String(matched.electricRate),
+              oldElectricImg: matched.oldElectricImg || "",
+              newElectricImg: matched.newElectricImg || "",
+              oldWater: String(matched.oldWater),
+              newWater: String(matched.newWater),
+              waterRate: String(matched.waterRate),
+              oldWaterImg: matched.oldWaterImg || "",
+              newWaterImg: matched.newWaterImg || "",
+              serviceFee: String(matched.serviceFee),
+              note: matched.note || "",
+            });
+          } else {
+            setForm((prev) => ({
+              ...prev,
+              roomId: qRoomId,
+              monthKey: qMonth || prev.monthKey,
+              electricRate: rate ? String(rate.electricRate) : prev.electricRate,
+              waterRate: rate ? String(rate.waterRate) : prev.waterRate,
+              serviceFee: rate ? String(rate.serviceFee) : prev.serviceFee,
+            }));
+          }
+        }
       }
       setLoading(false);
     });
@@ -510,7 +552,7 @@ export default function LandlordUtilitiesPage() {
   const selectedRoom = rooms.find((r) => r.id === form.roomId);
   const selectedRoomTenant = selectedRoom?.contracts?.[0]?.customer;
 
-  const activeHistoryRoomId = form.roomId || historyRoomId;
+  const activeHistoryRoomId = form.roomId;
   const historyRoom = rooms.find((r) => r.id === activeHistoryRoomId);
   const roomHistoryList = utilities
     .filter((u) => u.roomId === activeHistoryRoomId)
@@ -976,6 +1018,12 @@ export default function LandlordUtilitiesPage() {
               className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold"
             >
               Cài đặt bảng giá bậc thang →
+            </Link>
+            <Link
+              href="/landlord/utilities/bills"
+              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:opacity-95 text-white text-xs font-bold shadow-xs"
+            >
+              Xem toàn bộ Hóa đơn &amp; Bộ lọc →
             </Link>
           </div>
         </div>
@@ -1649,28 +1697,23 @@ export default function LandlordUtilitiesPage() {
               </span>
               <div>
                 <h2 className="text-sm sm:text-base font-extrabold">
-                  Lịch sử Tiền Điện – Nước &amp; Ảnh Đồng Hồ Theo Từng Phòng
+                  Lịch sử Tiền Điện – Nước của Phòng đang chọn ghi
                 </h2>
                 <p className="text-[11px] text-slate-300">
-                  Tra cứu toàn bộ các kỳ chốt điện nước, thông tin Chủ trọ, ảnh đồng hồ Cũ/Mới và xuất lại Hóa đơn bất kỳ tháng nào
+                  Chỉ hiển thị lịch sử chốt điện nước, ảnh đồng hồ Cũ/Mới và xuất hóa đơn của đúng phòng bạn đang chọn ở trên
                 </p>
               </div>
             </div>
 
-            <select
-              value={activeHistoryRoomId}
-              onChange={(e) => setHistoryRoomId(e.target.value)}
-              className="rounded-xl bg-white/10 border border-cyan-400/40 px-3.5 py-2 text-xs font-bold text-white focus:outline-none"
-            >
-              <option value="" className="text-slate-900">
-                -- Chọn phòng xem lịch sử --
-              </option>
-              {rooms.map((r) => (
-                <option key={r.id} value={r.id} className="text-slate-900">
-                  {r.propertyName} — Phòng {r.roomNumber} ({r.district})
-                </option>
-              ))}
-            </select>
+            {historyRoom ? (
+              <div className="px-3.5 py-2 rounded-xl bg-white/10 border border-cyan-400/40 text-xs font-bold text-cyan-200">
+                Đang xem: {historyRoom.propertyName} — Phòng {historyRoom.roomNumber}
+              </div>
+            ) : (
+              <div className="px-3.5 py-2 rounded-xl bg-white/10 border border-white/20 text-xs font-medium text-slate-300">
+                Chưa chọn phòng ở biểu mẫu trên
+              </div>
+            )}
           </div>
 
           <div className="p-5 space-y-4">
@@ -1844,223 +1887,22 @@ export default function LandlordUtilitiesPage() {
           </div>
         </div>
 
-        {/* All Bills Table */}
-        <div className="bg-white rounded-3xl border border-slate-200 overflow-x-auto shadow-sm">
-          <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        {/* Link Banner to Dedicated All-Bills Page */}
+        <div className="bg-gradient-to-r from-indigo-50 via-sky-50 to-emerald-50 rounded-3xl border border-indigo-200 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+          <div className="space-y-1">
             <div className="text-sm font-extrabold text-slate-900">
-              Bảng tổng hợp Hóa đơn Điện – Nước toàn hệ thống ({visibleBills.length})
+              Tra cứu toàn bộ Hóa đơn Điện – Nước toàn hệ thống ({utilities.length} hóa đơn)
             </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <label className="inline-flex items-center gap-1.5 text-slate-600">
-                Hạn thu ngày:
-                <input
-                  type="number"
-                  min={1}
-                  max={28}
-                  value={dueDay}
-                  onChange={(e) => {
-                    const v = Math.min(28, Math.max(1, Number(e.target.value) || 5));
-                    setDueDay(v);
-                    localStorage.setItem("ndahome_landlord_due_day", String(v));
-                  }}
-                  className="w-14 border border-slate-300 rounded-lg px-2 py-1 text-center font-bold"
-                />
-              </label>
-              <div className="inline-flex bg-slate-100 p-1 rounded-xl text-[11px] font-semibold">
-                {(
-                  [
-                    { k: "ALL", lbl: "Tất cả" },
-                    { k: "UNPAID", lbl: "Chưa thu" },
-                    { k: "OVERDUE", lbl: "Quá hạn" },
-                    { k: "PAID", lbl: "Đã thu" },
-                  ] as const
-                ).map((pf) => (
-                  <button
-                    key={pf.k}
-                    type="button"
-                    onClick={() => setPaymentFilter(pf.k)}
-                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${
-                      paymentFilter === pf.k
-                        ? "bg-indigo-600 text-white"
-                        : "text-slate-600 hover:bg-slate-200"
-                    }`}
-                  >
-                    {pf.lbl}
-                  </button>
-                ))}
-              </div>
-              <select
-                value={filterMonth}
-                onChange={(e) => setFilterMonth(e.target.value)}
-                className="border border-slate-300 rounded-xl px-3 py-1.5 text-xs bg-white font-medium"
-              >
-                <option value="ALL">Tất cả các tháng</option>
-                {Array.from(new Set(utilities.map((u) => u.monthKey))).map((m) => (
-                  <option key={m} value={m}>
-                    Tháng {m}
-                  </option>
-                ))}
-              </select>
+            <div className="text-xs text-slate-600">
+              Tìm kiếm theo tên phòng, tên khách thuê, tháng, quận, trạng thái thanh toán và xuất Excel / PDF hàng loạt.
             </div>
           </div>
-          <table className="w-full text-xs">
-            <thead className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-cyan-200">
-              <tr>
-                <th className="px-4 py-3.5 text-left font-bold">Tháng</th>
-                <th className="px-4 py-3.5 text-left font-bold">Phòng &amp; Chủ trọ</th>
-                <th className="px-4 py-3.5 text-right font-bold">Tiền phòng</th>
-                <th className="px-4 py-3.5 text-right font-bold">Điện (Cũ → Mới)</th>
-                <th className="px-4 py-3.5 text-right font-bold">Nước (Cũ → Mới)</th>
-                <th className="px-4 py-3.5 text-center font-bold">Ảnh đồng hồ</th>
-                <th className="px-4 py-3.5 text-right font-bold">Tổng cộng</th>
-                <th className="px-4 py-3.5 text-center font-bold">Trạng thái</th>
-                <th className="px-4 py-3.5 text-right font-bold">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {loading ? (
-                <tr>
-                  <td colSpan={9} className="px-5 py-10 text-center text-slate-500">
-                    Đang tải dữ liệu...
-                  </td>
-                </tr>
-              ) : filteredByPaymentBills.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="px-5 py-12 text-center text-slate-500">
-                    Chưa có phiếu điện nước phù hợp bộ lọc.
-                  </td>
-                </tr>
-              ) : (
-                filteredByPaymentBills.map((u) => {
-                  const overdue = isBillOverdue(u);
-                  const enriched = enrichBillWithRoomInfo(u);
-                  const photoCount = [
-                    u.oldElectricImg,
-                    u.newElectricImg,
-                    u.oldWaterImg,
-                    u.newWaterImg,
-                  ].filter(Boolean).length;
-
-                  return (
-                    <tr
-                      key={u.id}
-                      className={`transition-colors ${
-                        overdue ? "bg-rose-50/40 hover:bg-rose-50/70" : "hover:bg-indigo-50/40"
-                      }`}
-                    >
-                      <td className="px-4 py-3.5 font-mono font-extrabold text-indigo-700">{u.monthKey}</td>
-                      <td className="px-4 py-3.5">
-                        <div className="font-bold text-slate-900">{u.roomLabel}</div>
-                        <div className="text-[11px] text-slate-500">
-                          Chủ trọ: {enriched.landlordName || "NDAHOME"}
-                          {enriched.landlordPhone ? ` • ${enriched.landlordPhone}` : ""}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-right tabular-nums">{formatVND(u.roomRent)}</td>
-                      <td className="px-4 py-3.5 text-right tabular-nums">
-                        <div className="font-semibold text-slate-900">
-                          {u.oldElectric} → {u.newElectric} ({Math.max(0, u.newElectric - u.oldElectric)} kWh)
-                        </div>
-                        <div className="text-[11px] text-indigo-700 font-bold">
-                          {formatVND(Math.max(0, u.newElectric - u.oldElectric) * u.electricRate)}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-right tabular-nums">
-                        <div className="font-semibold text-slate-900">
-                          {u.oldWater} → {u.newWater} ({Math.max(0, u.newWater - u.oldWater)} m³)
-                        </div>
-                        <div className="text-[11px] text-cyan-700 font-bold">
-                          {formatVND(Math.max(0, u.newWater - u.oldWater) * u.waterRate)}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3.5 text-center">
-                        {photoCount > 0 ? (
-                          <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
-                            {photoCount} ảnh đồng hồ
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-slate-400">Chưa đính kèm</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 text-right tabular-nums font-extrabold text-emerald-700">
-                        {formatVND(u.totalAmount)}
-                      </td>
-                      <td className="px-4 py-3.5 text-center">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await fetch("/api/landlord/extras", {
-                              method: "PATCH",
-                              headers: { "Content-Type": "application/json" },
-                              body: JSON.stringify({ type: "TOGGLE_UTILITY_PAID", id: u.id }),
-                            });
-                            loadData();
-                          }}
-                          className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-bold cursor-pointer transition ${
-                            u.isPaid
-                              ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
-                              : overdue
-                                ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
-                                : "bg-amber-100 text-amber-800 hover:bg-amber-200"
-                          }`}
-                        >
-                          {u.isPaid ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
-                          {u.isPaid ? "Đã thu" : overdue ? "Quá hạn thu" : "Chưa thu"}
-                        </button>
-                      </td>
-                      <td className="px-4 py-3.5 text-right space-x-1.5 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHistoryRoomId(u.roomId);
-                            document.getElementById("room-utility-history")?.scrollIntoView({ behavior: "smooth" });
-                          }}
-                          className="px-2.5 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <History className="w-3 h-3" /> Lịch sử
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSendBillTarget(enriched);
-                            setSendEmailInput("");
-                          }}
-                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Send className="w-3 h-3" /> Gửi phiếu
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEntryMode("SINGLE");
-                            applyRoomSelection(u.roomId, u.monthKey);
-                            window.scrollTo({ top: 260, behavior: "smooth" });
-                          }}
-                          className="px-2.5 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Pencil className="w-3 h-3" /> Sửa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteUtility(u)}
-                          className="px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Trash2 className="w-3 h-3" /> Xóa
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPreviewBill(enriched)}
-                          className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                        >
-                          <Printer className="w-3 h-3" /> Hóa đơn PDF
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
+          <Link
+            href="/landlord/utilities/bills"
+            className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-cyan-600 hover:opacity-95 text-white text-xs font-extrabold shadow-md shadow-indigo-500/20 inline-flex items-center gap-1.5"
+          >
+            <Receipt className="w-4 h-4" /> Mở trang Toàn bộ Hóa đơn Điện – Nước →
+          </Link>
         </div>
 
         {/* Modal Xem trước & In Hóa đơn Điện Nước PDF (kèm tùy chọn Ảnh đồng hồ Điện / Nước & VietQR) */}

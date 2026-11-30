@@ -95,6 +95,13 @@ const NAV_ITEMS: NavItem[] = [
     module: "landlord",
   },
   {
+    href: "/landlord/utilities/bills",
+    label: "Toàn bộ Hóa đơn ĐN",
+    icon: <FileText className="w-4 h-4" />,
+    roles: ["LANDLORD"],
+    module: "landlord",
+  },
+  {
     href: "/landlord/pricing",
     label: "Bảng giá Điện – Nước",
     icon: <FileText className="w-4 h-4" />,
@@ -282,6 +289,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return (
         item.href === "/landlord" ||
         item.href === "/landlord/utilities" ||
+        item.href === "/landlord/utilities/bills" ||
         item.href === "/landlord/pricing" ||
         item.href === "/landlord/operations" ||
         item.href === "/profile"
@@ -335,7 +343,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       id: "business",
       label: "Kinh doanh & Phòng",
       icon: <Building2 className="w-4 h-4" />,
-      hrefs: ["/sales", "/landlord", "/landlord/utilities", "/landlord/pricing", "/landlord/operations"],
+      hrefs: ["/sales", "/landlord", "/landlord/utilities", "/landlord/utilities/bills", "/landlord/pricing", "/landlord/operations"],
       activeCls: "bg-gradient-to-r from-sky-500 to-cyan-600 text-white shadow-sm shadow-sky-500/25",
       idleCls: "text-slate-700 hover:bg-sky-50 hover:text-sky-700",
       iconCls: "text-sky-600",
