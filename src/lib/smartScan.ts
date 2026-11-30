@@ -392,10 +392,13 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
     }
   }
 
-  // Loại bỏ sọc viền sát mép trái/phải khung cắt
+  // Loại bỏ sọc viền/bóng khung LCD ở 16% mép trái hoặc mép phải
   const filteredBoxes = boxes.filter((b, idx) => {
-    if (idx === 0 && b.x0 <= 10 && b.bw < b.bh * 0.3) return false;
-    if (idx === boxes.length - 1 && b.x1 >= w - 11 && b.bw < b.bh * 0.3) return false;
+    const isThinBar = b.bw < b.bh * 0.32;
+    const touchesFullHeight = b.y0 <= 2 && b.y1 >= th - 3;
+    if (boxes.length >= 4 && isThinBar && idx === 0 && b.x0 < w * 0.16) return false;
+    if (boxes.length >= 4 && isThinBar && idx === boxes.length - 1 && b.x1 > w * 0.84) return false;
+    if (isThinBar && touchesFullHeight && (b.x0 < w * 0.14 || b.x1 > w * 0.86)) return false;
     return true;
   });
 
