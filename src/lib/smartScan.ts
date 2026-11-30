@@ -300,18 +300,65 @@ const SEVEN_SEG_MAP: { digit: string; segs: number[] }[] = [
 
 function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | null {
   if (w < 20 || h < 12) return null;
-  const sorted = Array.from(gray).sort((a, b) => a - b);
-  const darkP = sorted[Math.floor(sorted.length * 0.12)] ?? 40;
-  const lightP = sorted[Math.floor(sorted.length * 0.78)] ?? 200;
-  if (lightP - darkP < 25) return null;
-  const globalThr = darkP + (lightP - darkP) * 0.45;
-  const isDarkGlobal = (x: number, y: number) =>
-    x >= 0 && x < w && y >= 0 && y < h && gray[y * w + x] < globalThr;
 
+  // 1. Tìm dải hàng ngang chứa chữ số LCD (loại bỏ viền tối phía trên/dưới hoặc vỏ nhựa trắng thừa)
+  const rowContrast = new Float32Array(h);
+  const rowBg = new Float32Array(h);
+  let maxC = 0;
+  for (let y = 0; y < h; y++) {
+    const r: number[] = [];
+    for (let x = 0; x < w; x++) r.push(gray[y * w + x]);
+    r.sort((a, b) => a - b);
+    const p10 = r[Math.floor(r.length * 0.1)] ?? 0;
+    const p80 = r[Math.floor(r.length * 0.8)] ?? 200;
+    rowBg[y] = p80;
+    rowContrast[y] = p80 - p10;
+    if (p80 >= 150 && rowContrast[y] > maxC) maxC = rowContrast[y];
+  }
+
+  let bestY0 = 0;
+  let bestY1 = h - 1;
+  let bestLen = 0;
+  let curY0 = -1;
+  for (let y = 0; y < h; y++) {
+    const ok = maxC > 25 ? rowBg[y] >= 150 && rowContrast[y] >= maxC * 0.5 : true;
+    if (ok && curY0 === -1) curY0 = y;
+    else if ((!ok || y === h - 1) && curY0 !== -1) {
+      const endY = ok ? y : y - 1;
+      if (endY - curY0 + 1 > bestLen) {
+        bestLen = endY - curY0 + 1;
+        bestY0 = curY0;
+        bestY1 = endY;
+      }
+      curY0 = -1;
+    }
+  }
+  const th = bestY1 - bestY0 + 1;
+  if (th < 14) return null;
+
+  // 2. Ngưỡng thích ứng theo từng cột (tránh bóng mờ 1 bên LCD làm dính hoặc mất nét chữ số)
+  const colThr = new Float32Array(w);
+  for (let x = 0; x < w; x++) {
+    const xA = Math.max(0, x - 30);
+    const xB = Math.min(w - 1, x + 30);
+    const vals: number[] = [];
+    for (let y = bestY0; y <= bestY1; y += 2) {
+      for (let xx = xA; xx <= xB; xx += 2) vals.push(gray[y * w + xx]);
+    }
+    vals.sort((a, b) => a - b);
+    const dP = vals[Math.floor(vals.length * 0.1)] ?? 40;
+    const lP = vals[Math.floor(vals.length * 0.82)] ?? 200;
+    colThr[x] = dP + (lP - dP) * 0.48;
+  }
+
+  const isDark = (x: number, y: number) =>
+    x >= 0 && x < w && y >= 0 && y < th && gray[(bestY0 + y) * w + x] < colThr[x];
+
+  const minColDark = Math.max(3, Math.round(th * 0.08));
   const colCounts = new Array<number>(w).fill(0);
   for (let x = 0; x < w; x++) {
-    for (let y = 0; y < h; y++) {
-      if (isDarkGlobal(x, y)) colCounts[x]++;
+    for (let y = 0; y < th; y++) {
+      if (isDark(x, y)) colCounts[x]++;
     }
   }
 
@@ -319,18 +366,18 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
   let inBox = false;
   let startX = 0;
   for (let x = 0; x < w; x++) {
-    if (colCounts[x] >= 2 && !inBox) {
+    if (colCounts[x] >= minColDark && !inBox) {
       inBox = true;
       startX = x;
-    } else if ((colCounts[x] < 2 || x === w - 1) && inBox) {
-      const endX = colCounts[x] < 2 ? x - 1 : x;
+    } else if ((colCounts[x] < minColDark || x === w - 1) && inBox) {
+      const endX = colCounts[x] < minColDark ? x - 1 : x;
       inBox = false;
-      if (endX - startX >= 2) {
-        let minY = h;
+      if (endX - startX >= 4) {
+        let minY = th;
         let maxY = -1;
-        for (let y = 0; y < h; y++) {
+        for (let y = 0; y < th; y++) {
           for (let xx = startX; xx <= endX; xx++) {
-            if (isDarkGlobal(xx, y)) {
+            if (isDark(xx, y)) {
               if (y < minY) minY = y;
               if (y > maxY) maxY = y;
             }
@@ -338,24 +385,30 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
         }
         const bw = endX - startX + 1;
         const bh = maxY - minY + 1;
-        if (bh >= h * 0.35 && bh <= h * 0.96 && bw >= 3 && bw < bh * 1.2) {
+        if (bh >= th * 0.48 && bw / bh >= 0.14 && bw < bh * 1.15) {
           boxes.push({ x0: startX, x1: endX, y0: minY, y1: maxY, bw, bh });
         }
       }
     }
   }
 
-  if (boxes.length < 2 || boxes.length > 7) return null;
+  // Loại bỏ sọc viền sát mép trái/phải khung cắt
+  const filteredBoxes = boxes.filter((b, idx) => {
+    if (idx === 0 && b.x0 <= 10 && b.bw < b.bh * 0.3) return false;
+    if (idx === boxes.length - 1 && b.x1 >= w - 11 && b.bw < b.bh * 0.3) return false;
+    return true;
+  });
 
-  // Kiểm tra đồng đều chiều cao các chữ số (tránh nhận nhầm mã vạch hoặc nhiễu)
-  const heights = boxes.map((b) => b.bh).sort((a, b) => a - b);
+  if (filteredBoxes.length < 2 || filteredBoxes.length > 7) return null;
+
+  const heights = filteredBoxes.map((b) => b.bh).sort((a, b) => a - b);
   const medH = heights[Math.floor(heights.length / 2)] || 0;
   if (medH < 14) return null;
-  if (boxes.some((b) => Math.abs(b.bh - medH) > medH * 0.32)) return null;
+  if (filteredBoxes.some((b) => Math.abs(b.bh - medH) > medH * 0.35)) return null;
 
   let out = "";
   let narrowOnes = 0;
-  for (const b of boxes) {
+  for (const b of filteredBoxes) {
     if (b.bw / b.bh < 0.38) {
       out += "1";
       narrowOnes++;
@@ -363,11 +416,11 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
     }
     const boxVals: number[] = [];
     for (let y = b.y0; y <= b.y1; y++) {
-      for (let x = b.x0; x <= b.x1; x++) boxVals.push(gray[y * w + x]);
+      for (let x = b.x0; x <= b.x1; x++) boxVals.push(gray[(bestY0 + y) * w + x]);
     }
     boxVals.sort((a, c) => a - c);
-    const bDark = boxVals[Math.floor(boxVals.length * 0.15)] ?? darkP;
-    const bLight = boxVals[Math.floor(boxVals.length * 0.85)] ?? lightP;
+    const bDark = boxVals[Math.floor(boxVals.length * 0.15)] ?? 40;
+    const bLight = boxVals[Math.floor(boxVals.length * 0.85)] ?? 200;
     const localThr = bDark + (bLight - bDark) * 0.52;
 
     const density = (rx0: number, rx1: number, ry0: number, ry1: number) => {
@@ -382,7 +435,7 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
         const xEnd = Math.min(b.x1, Math.ceil(b.x0 + rx1 * b.bw + slantShift));
         for (let x = xStart; x <= xEnd; x++) {
           total++;
-          if (gray[y * w + x] < localThr) dark++;
+          if (gray[(bestY0 + y) * w + x] < localThr) dark++;
         }
       }
       return total > 0 ? dark / total : 0;
@@ -399,9 +452,8 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
     ];
     const maxS = Math.max(...segDensities);
     const minS = Math.min(...segDensities);
-    // Nếu cả 7 thanh đều đậm (>= 0.35), đây chắc chắn là số 8
     const segBits =
-      minS >= 0.35 && maxS >= 0.55
+      minS >= 0.3 && maxS >= 0.55
         ? [1, 1, 1, 1, 1, 1, 1]
         : segDensities.map((d) => (d >= Math.max(0.32, minS + (maxS - minS) * 0.28) ? 1 : 0));
 
@@ -419,8 +471,8 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
     out += bestDigit;
   }
 
-  // Tránh nhận nhầm mã vạch toàn sọc dọc thành dãy số "1111..."
-  if (narrowOnes >= 3 && narrowOnes === boxes.length) return null;
+  // Tránh nhận nhầm 2-3 sọc viền màn hình / mã vạch thành "11", "111"...
+  if (narrowOnes >= 2 && narrowOnes === filteredBoxes.length) return null;
 
   const parsed = Number(out);
   return Number.isFinite(parsed) ? parsed : null;
