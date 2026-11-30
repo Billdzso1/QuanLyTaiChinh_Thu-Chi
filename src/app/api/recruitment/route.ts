@@ -18,8 +18,8 @@ async function autoScanAndSave(app: Parameters<typeof evaluateCandidateCv>[0]): 
 
 export async function GET() {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "ADMIN" && user.role !== "ACCOUNTANT")) {
-    return NextResponse.json({ error: "Chỉ Giám đốc hoặc HR/Kế toán mới có quyền truy cập" }, { status: 403 });
+  if (!user || user.role !== "ADMIN") {
+    return NextResponse.json({ error: "Chỉ Giám đốc (Admin) mới có quyền truy cập" }, { status: 403 });
   }
 
   const [applications, members, departments] = await Promise.all([
@@ -41,7 +41,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "ADMIN" && user.role !== "ACCOUNTANT")) {
+  if (!user || user.role !== "ADMIN") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -110,7 +110,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "ADMIN" && user.role !== "ACCOUNTANT")) {
+  if (!user || user.role !== "ADMIN") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -214,6 +214,7 @@ export async function PATCH(request: Request) {
 
   if (body.entity === "SCHEDULE_INTERVIEW") {
     const interviewTime = String(body.interviewTime || "").trim();
+    const interviewMode = body.interviewMode === "ONLINE" ? "ONLINE" : "ONSITE";
     const interviewLocation = String(body.interviewLocation || "").trim();
     const targetEmail = body.targetEmail ? String(body.targetEmail).trim() : null;
     const targetPhone = body.targetPhone ? String(body.targetPhone).trim() : null;
@@ -238,6 +239,7 @@ export async function PATCH(request: Request) {
       candidatePhone: targetPhone || updated.phone,
       position: updated.position,
       interviewTime,
+      interviewMode,
       interviewLocation,
       note: interviewNote,
       link: "/applications",
@@ -285,7 +287,7 @@ export async function PATCH(request: Request) {
 
 export async function DELETE(request: Request) {
   const user = await getCurrentUser();
-  if (!user || (user.role !== "ADMIN" && user.role !== "ACCOUNTANT")) {
+  if (!user || user.role !== "ADMIN") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

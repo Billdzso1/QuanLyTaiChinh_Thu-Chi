@@ -8,9 +8,7 @@ import { getEffectivePermissions } from "@/lib/permissionsServer";
 const CV_SCAN_STORE_KEY = "cv_ai_scans";
 
 async function canAccessApplications(user: NonNullable<Awaited<ReturnType<typeof getCurrentUser>>>) {
-  if (user.role === "ADMIN" || user.role === "ACCOUNTANT") return true;
-  const perms = await getEffectivePermissions(user.id, user.role, user.employmentType);
-  return Boolean(perms.employees?.view);
+  return user.role === "ADMIN";
 }
 
 function norm(s: string): string {
@@ -103,11 +101,18 @@ export async function POST(request: Request) {
     }
 
     const q = norm(question);
+    const isListQuery =
+      q.includes("ung vien nao") ||
+      q.includes("nhung ai") ||
+      q.includes("loc ") ||
+      q.includes("tong hop") ||
+      q.includes("danh sach") ||
+      q.includes("tat ca");
 
-    // Nếu đang hỏi cụ thể về 1 ứng viên
-    const selectedApp = applicationId
-      ? applications.find((a) => a.id === applicationId)
-      : applications.find((a) => q.includes(norm(a.fullName)) || q.includes(norm(a.code)));
+    // Nếu câu hỏi nhắc tên/mã ứng viên cụ thể, hoặc đang xem ứng viên nhưng không phải câu hỏi lọc toàn danh sách
+    const namedApp = applications.find((a) => q.includes(norm(a.fullName)) || q.includes(norm(a.code)));
+    const selectedApp =
+      namedApp || (!isListQuery && applicationId ? applications.find((a) => a.id === applicationId) : undefined);
 
     if (selectedApp) {
       const s = scans[selectedApp.id];
@@ -175,9 +180,9 @@ export async function POST(request: Request) {
       q.includes("tot nhat") ||
       q.includes("chon")
     ) {
-      const candidates = [...highList, ...potList].sort(
-        (a, b) => (scans[b.id]?.score || 0) - (scans[a.id]?.score || 0)
-      );
+      const candidates = [...highList, ...potList]
+        .filter((a) => a.status !== "REJECTED" && a.status !== "ONBOARDED")
+        .sort((a, b) => (scans[b.id]?.score || 0) - (scans[a.id]?.score || 0));
       if (candidates.length === 0) {
         return NextResponse.json({
           answer:

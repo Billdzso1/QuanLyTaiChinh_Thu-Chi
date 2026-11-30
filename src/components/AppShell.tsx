@@ -95,6 +95,13 @@ const NAV_ITEMS: NavItem[] = [
     module: "landlord",
   },
   {
+    href: "/landlord/pricing",
+    label: "Bảng giá Điện – Nước",
+    icon: <FileText className="w-4 h-4" />,
+    roles: ["LANDLORD"],
+    module: "landlord",
+  },
+  {
     href: "/landlord/operations",
     label: "Cư dân, Tạm trú & Vận hành",
     icon: <Users className="w-4 h-4" />,
@@ -138,8 +145,7 @@ const NAV_ITEMS: NavItem[] = [
     href: "/applications",
     label: "Hồ sơ ứng tuyển",
     icon: <FileText className="w-4 h-4" />,
-    roles: ["ADMIN", "ACCOUNTANT"],
-    module: "employees",
+    roles: ["ADMIN"],
   },
   {
     href: "/recruitment",
@@ -276,6 +282,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       return (
         item.href === "/landlord" ||
         item.href === "/landlord/utilities" ||
+        item.href === "/landlord/pricing" ||
         item.href === "/landlord/operations" ||
         item.href === "/profile"
       );
@@ -292,13 +299,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (p.startsWith("/attendance")) return "attendance";
     if (p.startsWith("/approvals") || p.startsWith("/budgets")) return "approvals";
     if (p.startsWith("/it")) return "it";
-    if (p.startsWith("/employees") || p.startsWith("/applications")) return "employees";
+    if (p.startsWith("/employees")) return "employees";
     return null;
   }
 
   const currentModule = getRouteModule(pathname);
   const isRouteDenied = Boolean(
-    user?.permissions && currentModule && !user.permissions[currentModule]?.view
+    (pathname.startsWith("/applications") && user && user.role !== "ADMIN") ||
+      (user?.permissions && currentModule && !user.permissions[currentModule]?.view)
   );
 
   // Gộp menu ngang theo quy trình nghiệp vụ + màu sắc riêng cho từng nhóm
@@ -327,7 +335,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       id: "business",
       label: "Kinh doanh & Phòng",
       icon: <Building2 className="w-4 h-4" />,
-      hrefs: ["/sales", "/landlord", "/landlord/utilities", "/landlord/operations"],
+      hrefs: ["/sales", "/landlord", "/landlord/utilities", "/landlord/pricing", "/landlord/operations"],
       activeCls: "bg-gradient-to-r from-sky-500 to-cyan-600 text-white shadow-sm shadow-sky-500/25",
       idleCls: "text-slate-700 hover:bg-sky-50 hover:text-sky-700",
       iconCls: "text-sky-600",

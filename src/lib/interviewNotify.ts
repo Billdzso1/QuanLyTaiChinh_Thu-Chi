@@ -14,6 +14,7 @@ interface NotifyInterviewParams {
   candidatePhone?: string | null;
   position: string;
   interviewTime: string;
+  interviewMode?: "ONSITE" | "ONLINE";
   interviewLocation?: string | null;
   note?: string | null;
   link: string;
@@ -31,13 +32,18 @@ export async function notifyInterviewSchedule(params: NotifyInterviewParams) {
     candidatePhone,
     position,
     interviewTime,
+    interviewMode = "ONSITE",
     interviewLocation,
     note,
     link,
     targetUserId,
   } = params;
 
-  const location = (interviewLocation || "").trim() || DEFAULT_INTERVIEW_LOCATION;
+  const isOnline = interviewMode === "ONLINE";
+  const modeLabel = isOnline ? "Phỏng vấn Online" : "Phỏng vấn Tại Công Ty";
+  const location =
+    (interviewLocation || "").trim() ||
+    (isOnline ? "Sẽ gửi link Google Meet / Zoom trước giờ phỏng vấn" : DEFAULT_INTERVIEW_LOCATION);
   const formattedTime = (() => {
     const d = new Date(interviewTime);
     return Number.isNaN(d.getTime()) ? interviewTime : d.toLocaleString("vi-VN");
@@ -73,8 +79,9 @@ export async function notifyInterviewSchedule(params: NotifyInterviewParams) {
   const confirmationText =
     `[NDAHOME TUYỂN DỤNG] Xin chào ${candidateName},\n` +
     `Chúc mừng bạn đã vượt qua vòng lọc hồ sơ và được mời tham gia buổi phỏng vấn vị trí: ${position}.\n` +
+    `• Hình thức: ${modeLabel}\n` +
     `• Thời gian: ${formattedTime}\n` +
-    `• Địa điểm: ${location}\n` +
+    `• ${isOnline ? "Link / Kênh tham gia" : "Địa điểm"}: ${location}\n` +
     (note ? `• Lưu ý: ${note}\n` : "") +
     `• Thông tin liên hệ Công ty NDAHOME:\n` +
     `  - Hotline/Zalo HR: ${COMPANY_CONTACT_PHONE}\n` +
@@ -94,15 +101,16 @@ export async function notifyInterviewSchedule(params: NotifyInterviewParams) {
       await transporter.sendMail({
         from: `"NDAHOME Tuyển dụng" <${smtpUser}>`,
         to: candidateEmail,
-        subject: `[NDAHOME] Thư mời phỏng vấn — Vị trí ${position}`,
+        subject: `[NDAHOME] Thư mời ${modeLabel} — Vị trí ${position}`,
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 580px; margin: auto; border: 1px solid #f59e0b; border-radius: 12px; padding: 24px;">
             <h2 style="color: #111; margin-top: 0;">Thư mời phỏng vấn — Công ty NDAHOME</h2>
             <p>Xin chào <strong>${candidateName}</strong>,</p>
             <p>Chúc mừng bạn đã được chọn vào vòng phỏng vấn cho vị trí <strong>${position}</strong> tại Công ty NDAHOME.</p>
             <div style="background: #fffbeb; border-left: 4px solid #f59e0b; padding: 12px 16px; border-radius: 6px; margin: 16px 0;">
+              <div><strong>Hình thức:</strong> ${modeLabel}</div>
               <div><strong>Thời gian:</strong> ${formattedTime}</div>
-              <div><strong>Địa điểm phỏng vấn:</strong> ${location}</div>
+              <div><strong>${isOnline ? "Link / Kênh tham gia" : "Địa điểm phỏng vấn"}:</strong> ${location}</div>
               ${note ? `<div><strong>Lưu ý:</strong> ${note}</div>` : ""}
             </div>
             <div style="background: #f8fafc; border-radius: 8px; padding: 12px 16px; font-size: 13px; color: #334155;">

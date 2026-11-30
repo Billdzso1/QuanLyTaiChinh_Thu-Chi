@@ -118,6 +118,7 @@ export default function ApplicationsPage() {
   const [scheduleApp, setScheduleApp] = useState<JobApp | null>(null);
   const [scheduleForm, setScheduleForm] = useState({
     interviewTime: "",
+    interviewMode: "ONSITE" as "ONSITE" | "ONLINE",
     interviewLocation: "Tòa nhà More Building, Số 36 Mạc Đĩnh Chi, Phường Tân Định, TP.HCM",
     targetEmail: "",
     targetPhone: "",
@@ -328,6 +329,7 @@ export default function ApplicationsPage() {
     setScheduleResult(null);
     setScheduleForm({
       interviewTime: defaultDt,
+      interviewMode: "ONSITE",
       interviewLocation: "Tòa nhà More Building, Số 36 Mạc Đĩnh Chi, Phường Tân Định, TP.HCM",
       targetEmail: scan?.cvEmail || app.email || "",
       targetPhone: scan?.cvPhone || app.phone || "",
@@ -1094,7 +1096,7 @@ export default function ApplicationsPage() {
                   <button
                     key={q}
                     type="button"
-                    onClick={() => askCvAi(q)}
+                    onClick={() => askCvAi(q, null)}
                     className="shrink-0 px-2.5 py-1 rounded-full bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-[11px] font-medium border border-indigo-200 cursor-pointer"
                   >
                     {q}
@@ -1639,14 +1641,67 @@ export default function ApplicationsPage() {
                   </div>
 
                   <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                      Hình thức phỏng vấn *
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setScheduleForm((prev) => ({
+                            ...prev,
+                            interviewMode: "ONSITE",
+                            interviewLocation:
+                              prev.interviewMode === "ONLINE" || !prev.interviewLocation.trim()
+                                ? "Tòa nhà More Building, Số 36 Mạc Đĩnh Chi, Phường Tân Định, TP.HCM"
+                                : prev.interviewLocation,
+                          }))
+                        }
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                          scheduleForm.interviewMode === "ONSITE"
+                            ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                            : "bg-white text-slate-700 border-neutral-300 hover:bg-slate-50"
+                        }`}
+                      >
+                        🏢 Phỏng vấn Tại Công Ty
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setScheduleForm((prev) => ({
+                            ...prev,
+                            interviewMode: "ONLINE",
+                            interviewLocation:
+                              prev.interviewMode === "ONSITE" ? "" : prev.interviewLocation,
+                          }))
+                        }
+                        className={`px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition ${
+                          scheduleForm.interviewMode === "ONLINE"
+                            ? "bg-indigo-600 text-white border-indigo-600 shadow-xs"
+                            : "bg-white text-slate-700 border-neutral-300 hover:bg-slate-50"
+                        }`}
+                      >
+                        💻 Phỏng vấn Online
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Địa điểm / Hình thức phỏng vấn *
+                      {scheduleForm.interviewMode === "ONLINE"
+                        ? "Link Google Meet / Zoom / Kênh Online *"
+                        : "Địa điểm công ty *"}
                     </label>
                     <input
                       required
                       value={scheduleForm.interviewLocation}
                       onChange={(e) =>
                         setScheduleForm({ ...scheduleForm, interviewLocation: e.target.value })
+                      }
+                      placeholder={
+                        scheduleForm.interviewMode === "ONLINE"
+                          ? "VD: https://meet.google.com/xxx-yyyy-zzz hoặc Gọi Video Zalo"
+                          : "Địa chỉ văn phòng phỏng vấn"
                       }
                       className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs"
                     />

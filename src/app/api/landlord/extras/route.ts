@@ -3,7 +3,8 @@ import path from "path";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissionsServer";
-import { getKvJsonWithFallback, setKvJson } from "@/lib/dbStore";
+import { getKvJson, getKvJsonWithFallback, setKvJson } from "@/lib/dbStore";
+import { DEFAULT_TIERED_PRICING, type TieredPricingConfig } from "@/lib/utilityTiers";
 
 export interface UtilityBillRecord {
   id: string;
@@ -116,14 +117,16 @@ export async function GET() {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const [utilities, issues, vacatingNotices, residents, propertyRates, operatingExpenses] = await Promise.all([
-    readJsonArray<UtilityBillRecord>(UTILITIES_FILE),
-    readJsonArray<MaintenanceIssueRecord>(ISSUES_FILE),
-    readJsonArray<VacatingNoticeRecord>(VACATING_FILE),
-    readJsonArray<ResidentRecord>(RESIDENTS_FILE),
-    readJsonArray<PropertyRateRecord>(RATES_FILE),
-    readJsonArray<OperatingExpenseRecord>(EXPENSES_FILE),
-  ]);
+  const [utilities, issues, vacatingNotices, residents, propertyRates, operatingExpenses, storedTiers] =
+    await Promise.all([
+      readJsonArray<UtilityBillRecord>(UTILITIES_FILE),
+      readJsonArray<MaintenanceIssueRecord>(ISSUES_FILE),
+      readJsonArray<VacatingNoticeRecord>(VACATING_FILE),
+      readJsonArray<ResidentRecord>(RESIDENTS_FILE),
+      readJsonArray<PropertyRateRecord>(RATES_FILE),
+      readJsonArray<OperatingExpenseRecord>(EXPENSES_FILE),
+      getKvJson<TieredPricingConfig>("landlord_tiered_pricing"),
+    ]);
 
   return NextResponse.json({
     utilities,
@@ -132,6 +135,7 @@ export async function GET() {
     residents,
     propertyRates,
     operatingExpenses,
+    tieredPricing: storedTiers || DEFAULT_TIERED_PRICING,
   });
 }
 
@@ -144,6 +148,20 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json();
+
+  if (body.type === "TIERED_PRICING") {
+    const config: TieredPricingConfig = {
+      electricTiers: Array.isArray(body.electricTiers)
+        ? body.electricTiers
+        : DEFAULT_TIERED_PRICING.electricTiers,
+      waterTiers: Array.isArray(body.waterTiers)
+        ? body.waterTiers
+        : DEFAULT_TIERED_PRICING.waterTiers,
+      updatedAt: new Date().toISOString(),
+    };
+    await setKvJson("landlord_tiered_pricing", config);
+    return NextResponse.json({ ok: true, tieredPricing: config });
+  }
 
   if (body.type === "UTILITY") {
     const list = await readJsonArray<UtilityBillRecord>(UTILITIES_FILE);
