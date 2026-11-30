@@ -183,6 +183,25 @@
   animation: nda-jumbo-pop 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes nda-sticker-bounce {
+  0% {
+    transform: scale(0.55) translateY(10px);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.08) translateY(-4px);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+}
+
+.nda-sticker-pop {
+  animation: nda-sticker-bounce 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

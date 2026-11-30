@@ -80,7 +80,7 @@ export default function DashboardPage() {
           const homeByRole: Record<string, string> = {
             SALES: "/sales",
             IT: "/it",
-            MARKETING: "/marketing",
+            MARKETING: "/chat",
             LANDLORD: "/landlord",
           };
           router.replace(homeByRole[role] || "/attendance");

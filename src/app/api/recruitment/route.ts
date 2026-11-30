@@ -5,11 +5,21 @@ import { prisma } from "@/lib/prisma";
 import { generateCode } from "@/lib/finance";
 import { logAudit } from "@/lib/audit";
 import { notifyInterviewSchedule } from "@/lib/interviewNotify";
+import { getKvJson, setKvJson } from "@/lib/dbStore";
+import { evaluateCandidateCv, type CvScanResult } from "@/lib/cvScanner";
+
+async function autoScanAndSave(app: Parameters<typeof evaluateCandidateCv>[0]): Promise<CvScanResult> {
+  const result = await evaluateCandidateCv(app);
+  const scans = (await getKvJson<Record<string, CvScanResult>>("cv_ai_scans")) || {};
+  scans[app.id] = result;
+  await setKvJson("cv_ai_scans", scans).catch(() => undefined);
+  return result;
+}
 
 export async function GET() {
   const user = await getCurrentUser();
-  if (!user || user.role !== "ADMIN") {
-    return NextResponse.json({ error: "Chỉ Giám đốc mới có quyền truy cập" }, { status: 403 });
+  if (!user || (user.role !== "ADMIN" && user.role !== "ACCOUNTANT")) {
+    return NextResponse.json({ error: "Chỉ Giám đốc hoặc HR/Kế toán mới có quyền truy cập" }, { status: 403 });
   }
 
   const [applications, members, departments] = await Promise.all([
@@ -31,11 +41,31 @@ export async function GET() {
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "ADMIN") {
+  if (!user || (user.role !== "ADMIN" && user.role !== "ACCOUNTANT")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const body = await request.json();
+  const cleanPhone = String(body.phone || "").replace(/[\s.-]/g, "").trim();
+  const cleanEmail = body.email ? String(body.email).trim().toLowerCase() : null;
+
+  if (cleanPhone || cleanEmail) {
+    const existingApps = await prisma.jobApplication.findMany({
+      select: { id: true, code: true, fullName: true, phone: true, email: true },
+    });
+    const dup = existingApps.find((a) => {
+      const pMatch = cleanPhone && a.phone.replace(/[\s.-]/g, "") === cleanPhone;
+      const eMatch = cleanEmail && a.email && a.email.trim().toLowerCase() === cleanEmail;
+      return Boolean(pMatch || eMatch);
+    });
+    if (dup) {
+      return NextResponse.json(
+        { error: `Ứng viên "${dup.fullName}" (${dup.code}) đã tồn tại với SĐT/Email này.` },
+        { status: 409 }
+      );
+    }
+  }
+
   const app = await prisma.jobApplication.create({
     data: {
       code: generateCode("UV"),
@@ -69,16 +99,18 @@ export async function POST(request: Request) {
       candidateEmail: app.email,
       position: app.position,
       interviewTime: app.interviewDate,
-      link: "/recruitment",
+      link: "/applications",
     });
   }
 
-  return NextResponse.json({ application: app }, { status: 201 });
+  const scan = await autoScanAndSave(app);
+
+  return NextResponse.json({ application: app, scan }, { status: 201 });
 }
 
 export async function PATCH(request: Request) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "ADMIN") {
+  if (!user || (user.role !== "ADMIN" && user.role !== "ACCOUNTANT")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -140,6 +172,9 @@ export async function PATCH(request: Request) {
   }
 
   if (body.entity === "MEMBER_SALARY") {
+    if (user.role !== "ADMIN") {
+      return NextResponse.json({ error: "Chỉ Giám đốc mới được chỉnh lương thành viên" }, { status: 403 });
+    }
     const updated = await prisma.user.update({
       where: { id: body.id },
       data: {
@@ -187,16 +222,18 @@ export async function PATCH(request: Request) {
       candidateEmail: updated.email,
       position: updated.position,
       interviewTime: body.interviewDate,
-      link: "/recruitment",
+      link: "/applications",
     });
   }
 
-  return NextResponse.json({ application: updated });
+  const scan = await autoScanAndSave(updated);
+
+  return NextResponse.json({ application: updated, scan });
 }
 
 export async function DELETE(request: Request) {
   const user = await getCurrentUser();
-  if (!user || user.role !== "ADMIN") {
+  if (!user || (user.role !== "ADMIN" && user.role !== "ACCOUNTANT")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

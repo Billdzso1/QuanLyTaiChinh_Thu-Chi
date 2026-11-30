@@ -43,6 +43,8 @@ import {
   Plus,
   RotateCcw,
   AlertTriangle,
+  Sticker,
+  Palette,
 } from "lucide-react";
 
 interface ChatChannel {
@@ -69,6 +71,7 @@ interface ChatMsg {
   senderAvatar?: string | null;
   text: string;
   imageUrl?: string | null;
+  stickerUrl?: string | null;
   replyTo?: ChatReplyRef | null;
   isPinned?: boolean;
   isSystemNotice?: boolean;
@@ -207,6 +210,66 @@ const QUICK_VIBE_PHRASES = [
   { emoji: "☕", text: "Chúc cả nhà ngày làm việc năng lượng!" },
 ];
 
+const CHIBI_STICKERS = [
+  { id: "duoc-cua-no", label: "Được của nó", url: "/stickers/duoc-cua-no.png" },
+  { id: "quy-hoa-qua", label: "Quý hóa quá", url: "/stickers/quy-hoa-qua.png" },
+  { id: "uiii-gioi", label: "Úiii Giời", url: "/stickers/uiii-gioi.png" },
+  { id: "trom-via", label: "Trộm víaa", url: "/stickers/trom-via.png" },
+  { id: "an-com-chua", label: "Ăn côm chưa", url: "/stickers/an-com-chua.png" },
+  { id: "que-de", label: "Qué đẽ", url: "/stickers/que-de.png" },
+  { id: "chu-choa", label: "Chu choa", url: "/stickers/chu-choa.png" },
+  { id: "cai-chi-rua", label: "Cái chi rứa?", url: "/stickers/cai-chi-rua.png" },
+  { id: "goi-xong", label: "Gòi xong", url: "/stickers/goi-xong.png" },
+  { id: "het-say", label: "Hết sẩy", url: "/stickers/het-say.png" },
+  { id: "hong-chiu-dau", label: "Hổng chịu đâu", url: "/stickers/hong-chiu-dau.png" },
+  { id: "cuc-dang-oi", label: "Cục dàng ơiii", url: "/stickers/cuc-dang-oi.png" },
+];
+
+type ChatWallpaperKey = "AURORA" | "OCEAN" | "SUNSET" | "MIDNIGHT";
+
+const CHAT_WALLPAPERS: Record<
+  ChatWallpaperKey,
+  { label: string; dotCls: string; style: React.CSSProperties; isDark?: boolean }
+> = {
+  AURORA: {
+    label: "Aurora Mây Trời",
+    dotCls: "bg-gradient-to-tr from-indigo-500 via-sky-400 to-rose-300",
+    style: {
+      backgroundColor: "#f3f6ff",
+      backgroundImage:
+        "radial-gradient(at 15% 15%, rgba(99, 102, 241, 0.22) 0px, transparent 52%), radial-gradient(at 88% 12%, rgba(34, 211, 238, 0.24) 0px, transparent 48%), radial-gradient(at 80% 88%, rgba(244, 114, 182, 0.16) 0px, transparent 50%), radial-gradient(at 12% 85%, rgba(56, 189, 248, 0.18) 0px, transparent 50%), linear-gradient(135deg, rgba(255,255,255,0.65) 0%, rgba(238,242,255,0.55) 100%)",
+    },
+  },
+  OCEAN: {
+    label: "Biển Ngọc Cyan",
+    dotCls: "bg-gradient-to-tr from-cyan-500 via-sky-400 to-emerald-300",
+    style: {
+      backgroundColor: "#ecfeff",
+      backgroundImage:
+        "radial-gradient(at 20% 20%, rgba(6, 182, 212, 0.25) 0px, transparent 55%), radial-gradient(at 85% 30%, rgba(59, 130, 246, 0.20) 0px, transparent 50%), radial-gradient(at 50% 90%, rgba(16, 185, 129, 0.16) 0px, transparent 55%)",
+    },
+  },
+  SUNSET: {
+    label: "Hoàng Hôn Pastel",
+    dotCls: "bg-gradient-to-tr from-rose-400 via-amber-300 to-indigo-400",
+    style: {
+      backgroundColor: "#fff7f5",
+      backgroundImage:
+        "radial-gradient(at 18% 18%, rgba(251, 146, 60, 0.20) 0px, transparent 52%), radial-gradient(at 85% 22%, rgba(244, 63, 94, 0.18) 0px, transparent 50%), radial-gradient(at 50% 88%, rgba(129, 140, 248, 0.20) 0px, transparent 55%)",
+    },
+  },
+  MIDNIGHT: {
+    label: "Đêm Ngân Hà",
+    dotCls: "bg-gradient-to-tr from-slate-900 via-indigo-800 to-cyan-500",
+    isDark: true,
+    style: {
+      backgroundColor: "#0f172a",
+      backgroundImage:
+        "radial-gradient(at 18% 20%, rgba(79, 70, 229, 0.34) 0px, transparent 55%), radial-gradient(at 85% 18%, rgba(6, 182, 212, 0.26) 0px, transparent 50%), radial-gradient(at 50% 88%, rgba(168, 85, 247, 0.22) 0px, transparent 55%)",
+    },
+  },
+};
+
 function getInitials(fullName: string): string {
   const parts = String(fullName || "N")
     .trim()
@@ -282,11 +345,6 @@ function getChannelVisual(channelId: string) {
       Icon: Cpu,
       iconBg: "bg-gradient-to-br from-purple-600 to-indigo-500 text-white",
       activeGrad: "from-purple-600 via-violet-600 to-indigo-600",
-    },
-    MARKETING: {
-      Icon: Megaphone,
-      iconBg: "bg-gradient-to-br from-rose-500 to-orange-400 text-white",
-      activeGrad: "from-rose-500 via-pink-600 to-indigo-600",
     },
     ACCOUNTING: {
       Icon: Calculator,
@@ -494,6 +552,7 @@ export default function CompanyChatPage() {
   const [me, setMe] = useState<MeProfile | null>(null);
 
   const [mineOnLeft, setMineOnLeft] = useState(true);
+  const [chatWallpaper, setChatWallpaper] = useState<ChatWallpaperKey>("AURORA");
 
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<ChatReplyRef | null>(null);
@@ -501,7 +560,7 @@ export default function CompanyChatPage() {
   const [uploadingImg, setUploadingImg] = useState(false);
   const [sending, setSending] = useState(false);
 
-  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [pickerMode, setPickerMode] = useState<"NONE" | "STICKER" | "EMOJI">("NONE");
   const [activeEmojiCat, setActiveEmojiCat] = useState("SMILEYS");
   const [recentEmojis, setRecentEmojis] = useState<string[]>(["🔥", "❤️", "😂", "🎉", "🚀", "👍", "😍", "💯"]);
   const [reactPickerMsgId, setReactPickerMsgId] = useState<string | null>(null);
@@ -653,11 +712,11 @@ export default function CompanyChatPage() {
     }
   }
 
-  async function submitMessage(customText?: string) {
+  async function submitMessage(customText?: string, customStickerUrl?: string) {
     setErrorMsg("");
     setStrikeAlert(null);
     const finalText = customText !== undefined ? customText : text;
-    if (sending || (!finalText.trim() && !imageUrl)) return;
+    if (sending || (!finalText.trim() && !imageUrl && !customStickerUrl)) return;
     setSending(true);
     try {
       const res = await fetch("/api/chat", {
@@ -666,8 +725,9 @@ export default function CompanyChatPage() {
         body: JSON.stringify({
           channelId: activeChannel,
           text: finalText,
-          imageUrl: customText !== undefined ? null : imageUrl || null,
-          replyTo: customText !== undefined ? null : replyTo,
+          imageUrl: customText !== undefined || customStickerUrl ? null : imageUrl || null,
+          stickerUrl: customStickerUrl || null,
+          replyTo: customText !== undefined || customStickerUrl ? null : replyTo,
         }),
       });
       const d = await res.json().catch(() => ({}));
@@ -684,12 +744,12 @@ export default function CompanyChatPage() {
         }
         return;
       }
-      if (customText === undefined) {
+      if (customText === undefined && !customStickerUrl) {
         setText("");
         setImageUrl("");
         setReplyTo(null);
       }
-      setShowEmojiPicker(false);
+      setPickerMode("NONE");
       typingCooldownRef.current = false;
       await loadChat(activeChannel);
     } catch {
@@ -803,66 +863,58 @@ export default function CompanyChatPage() {
 
   return (
     <AppShell>
-      <div className="space-y-3">
-        {/* Vibrant Workspace Messenger Hero Header */}
-        <div className="relative overflow-hidden rounded-[24px] border border-indigo-400/30 bg-gradient-to-r from-slate-900 via-indigo-950 to-sky-950 px-5 py-3.5 sm:px-6 sm:py-4 text-white shadow-[0_18px_42px_-15px_rgba(30,41,59,0.48)]">
+      <div className="space-y-2.5">
+        {/* Compact Sleek Workspace Messenger Header */}
+        <div className="relative overflow-hidden rounded-2xl border border-indigo-400/30 bg-gradient-to-r from-slate-900 via-indigo-950 to-sky-950 px-4 py-2.5 sm:px-5 text-white shadow-md">
           <div
             className="pointer-events-none absolute inset-0 opacity-35"
             style={{
               backgroundImage:
-                "radial-gradient(circle at 88% 20%, rgba(34,211,238,0.45), transparent 42%), radial-gradient(circle at 14% 85%, rgba(99,102,241,0.45), transparent 45%), radial-gradient(circle at 52% 10%, rgba(244,63,94,0.18), transparent 38%)",
+                "radial-gradient(circle at 88% 20%, rgba(34,211,238,0.45), transparent 42%), radial-gradient(circle at 14% 85%, rgba(99,102,241,0.45), transparent 45%)",
             }}
           />
 
-          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-cyan-400/15 border border-cyan-400/35 px-3 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-cyan-200">
-                  <Sparkles className="w-3 h-3" /> NDAHOME Live Team Hub
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 border border-emerald-400/35 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200">
-                  <ShieldCheck className="w-3 h-3" /> Lá chắn lọc từ nhạy cảm 3 cấp (5p • 1h • Kick)
-                </span>
-              </div>
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight bg-gradient-to-r from-white via-sky-100 to-cyan-300 bg-clip-text text-transparent flex items-center gap-2">
-                <MessageSquare className="w-5 h-5 text-cyan-300 shrink-0" />
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-400 to-indigo-600 flex items-center justify-center shadow-sm">
+                <MessageSquare className="w-4 h-4 text-white" />
+              </span>
+              <h1 className="text-base sm:text-lg font-black tracking-tight bg-gradient-to-r from-white via-sky-100 to-cyan-300 bg-clip-text text-transparent">
                 Không Gian Nhóm Chat Toàn Công Ty NDAHOME
               </h1>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/15 border border-emerald-400/35 px-2.5 py-0.5 text-[10px] font-bold text-emerald-200">
+                <ShieldCheck className="w-3 h-3" /> Lá chắn lọc từ 3 cấp (5p • 1h • Kick)
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <div className="flex items-center gap-2.5 rounded-2xl bg-white/10 border border-white/15 px-3.5 py-2 backdrop-blur-md">
-                <div className="flex -space-x-2.5">
-                  {onlineMembers.slice(0, 5).map((om) => {
-                    const t = getRoleTheme(om.role, om.employmentType);
-                    return om.avatar ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        key={om.id}
-                        src={om.avatar}
-                        alt={om.fullName}
-                        title={`${om.fullName} (Đang trực tuyến)`}
-                        className="w-7 h-7 rounded-full object-cover ring-2 ring-indigo-950 bg-white"
-                      />
-                    ) : (
-                      <div
-                        key={om.id}
-                        title={`${om.fullName} (Đang trực tuyến)`}
-                        className={`w-7 h-7 rounded-full ${t.avatarFill} text-white text-[10px] font-black flex items-center justify-center ring-2 ring-indigo-950`}
-                      >
-                        {getInitials(om.fullName)}
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="text-xs">
-                  <div className="font-extrabold text-emerald-300 flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                    {onlineMembers.length} đang trực tuyến
-                  </div>
-                  <div className="text-[10px] text-slate-300">{members.length} thành viên hệ thống</div>
-                </div>
+            <div className="flex items-center gap-2.5 rounded-xl bg-white/10 border border-white/15 px-3 py-1.5 backdrop-blur-md">
+              <div className="flex -space-x-2">
+                {onlineMembers.slice(0, 5).map((om) => {
+                  const t = getRoleTheme(om.role, om.employmentType);
+                  return om.avatar ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      key={om.id}
+                      src={om.avatar}
+                      alt={om.fullName}
+                      title={`${om.fullName} (Đang trực tuyến)`}
+                      className="w-6 h-6 rounded-full object-cover ring-2 ring-indigo-950 bg-white"
+                    />
+                  ) : (
+                    <div
+                      key={om.id}
+                      title={`${om.fullName} (Đang trực tuyến)`}
+                      className={`w-6 h-6 rounded-full ${t.avatarFill} text-white text-[9px] font-black flex items-center justify-center ring-2 ring-indigo-950`}
+                    >
+                      {getInitials(om.fullName)}
+                    </div>
+                  );
+                })}
               </div>
+              <span className="text-[11px] font-extrabold text-emerald-300 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                {onlineMembers.length} đang trực tuyến
+              </span>
             </div>
           </div>
         </div>
@@ -876,9 +928,9 @@ export default function CompanyChatPage() {
           }}
         />
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-[calc(100vh-235px)] min-h-[500px] max-h-[670px]">
+        <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_255px] gap-3.5 h-[calc(100vh-195px)] min-h-[540px] max-h-[760px]">
           {/* LEFT SIDEBAR: Vibrant Department Channels */}
-          <div className="lg:col-span-3 bg-white rounded-3xl border border-slate-200/90 p-3.5 flex flex-col overflow-hidden shadow-sm">
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-3 flex flex-col overflow-hidden shadow-sm">
             <div className="px-2 py-1.5 text-xs font-extrabold uppercase tracking-wider text-indigo-700 flex items-center justify-between">
               <span className="flex items-center gap-1.5">
                 <Zap className="w-3.5 h-3.5 text-indigo-600" /> Kênh Liên Phòng Ban
@@ -903,7 +955,7 @@ export default function CompanyChatPage() {
                     onClick={() => {
                       setActiveChannel(ch.id);
                       setReplyTo(null);
-                      setShowEmojiPicker(false);
+                      setPickerMode("NONE");
                     }}
                     className={`w-full text-left p-3 rounded-2xl transition-all duration-200 cursor-pointer flex items-start gap-2.5 border ${
                       active
@@ -946,7 +998,7 @@ export default function CompanyChatPage() {
           </div>
 
           {/* CENTER: Main Lively Chat Stream */}
-          <div className="lg:col-span-6 bg-white rounded-3xl border border-slate-200/90 flex flex-col overflow-hidden shadow-md relative">
+          <div className="bg-white rounded-3xl border border-indigo-200/80 flex flex-col overflow-hidden shadow-[0_12px_36px_-12px_rgba(79,70,229,0.14)] relative">
             {/* Channel Top Bar */}
             <div className="px-4 py-3 border-b border-slate-200/90 bg-gradient-to-r from-white via-indigo-50/40 to-cyan-50/40 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -980,7 +1032,28 @@ export default function CompanyChatPage() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <div
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-xl bg-white border border-slate-200"
+                  title="Đổi nền khung tin nhắn"
+                >
+                  <Palette className="w-3 h-3 text-indigo-600 mr-0.5" />
+                  {(Object.keys(CHAT_WALLPAPERS) as ChatWallpaperKey[]).map((wk) => {
+                    const wp = CHAT_WALLPAPERS[wk];
+                    const active = chatWallpaper === wk;
+                    return (
+                      <button
+                        key={wk}
+                        type="button"
+                        onClick={() => setChatWallpaper(wk)}
+                        title={wp.label}
+                        className={`w-4 h-4 rounded-full cursor-pointer transition-transform ${wp.dotCls} ${
+                          active ? "ring-2 ring-indigo-600 ring-offset-1 scale-110" : "opacity-75 hover:opacity-100"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
                 <button
                   type="button"
                   onClick={() => setMineOnLeft((v) => !v)}
@@ -1039,18 +1112,12 @@ export default function CompanyChatPage() {
                 {/* Message Stream Canvas */}
                 <div
                   ref={messagesStreamRef}
-                  className="flex-1 p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4"
+                  className="flex-1 p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 relative"
                   onClick={() => {
                     setOpenMenuMsgId(null);
                     setReactPickerMsgId(null);
                   }}
-                  style={{
-                    backgroundColor: "#f8fafc",
-                    backgroundImage:
-                      "radial-gradient(rgba(99, 102, 241, 0.08) 1.2px, transparent 1.2px), radial-gradient(rgba(6, 182, 212, 0.07) 1.2px, #f8fafc 1.2px)",
-                    backgroundSize: "26px 26px",
-                    backgroundPosition: "0 0, 13px 13px",
-                  }}
+                  style={CHAT_WALLPAPERS[chatWallpaper].style}
                 >
                   {messages.length === 0 ? (
                     <div className="text-center py-14 space-y-2">
@@ -1164,7 +1231,11 @@ export default function CompanyChatPage() {
                                 alignRight ? "flex-row-reverse" : "flex-row"
                               }`}
                             >
-                              <span className="text-xs font-extrabold text-slate-900">
+                              <span
+                                className={`text-xs font-extrabold ${
+                                  CHAT_WALLPAPERS[chatWallpaper].isDark ? "text-white" : "text-slate-900"
+                                }`}
+                              >
                                 {isMine ? `${m.senderName} (Bạn)` : m.senderName}
                               </span>
                               <span
@@ -1281,31 +1352,42 @@ export default function CompanyChatPage() {
                               </div>
                             )}
 
-                            {/* Message Bubble with Dynamic Effects */}
-                            <div
-                              className={`${cornerClass} transition-all duration-200 hover:-translate-y-0.5 ${bubbleClass}`}
-                            >
-                              {m.text && (
-                                <p
-                                  className={
-                                    jumboEmoji
-                                      ? "nda-jumbo-emoji text-2xl sm:text-3xl leading-snug tracking-wider select-none"
-                                      : "text-[13px] leading-relaxed whitespace-pre-wrap break-words font-medium"
-                                  }
-                                >
-                                  {m.text}
-                                </p>
-                              )}
-                              {m.imageUrl && (
-                                // eslint-disable-next-line @next/next/no-img-element
+                            {/* Message Bubble with Dynamic Effects & Chibi Sticker */}
+                            {m.stickerUrl ? (
+                              <div className="py-1">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img
-                                  src={m.imageUrl}
-                                  alt="Ảnh đính kèm"
-                                  onClick={() => setPreviewImg(m.imageUrl || null)}
-                                  className="mt-2 max-h-60 rounded-xl border border-white/30 object-cover cursor-pointer hover:opacity-95 shadow-sm"
+                                  src={m.stickerUrl}
+                                  alt={m.text || "Sticker Chibi"}
+                                  className="nda-sticker-pop w-32 h-32 sm:w-36 sm:h-36 object-contain drop-shadow-md hover:scale-110 transition-transform cursor-pointer select-none"
                                 />
-                              )}
-                            </div>
+                              </div>
+                            ) : (
+                              <div
+                                className={`${cornerClass} transition-all duration-200 hover:-translate-y-0.5 ${bubbleClass}`}
+                              >
+                                {m.text && (
+                                  <p
+                                    className={
+                                      jumboEmoji
+                                        ? "nda-jumbo-emoji text-2xl sm:text-3xl leading-snug tracking-wider select-none"
+                                        : "text-[13.5px] leading-relaxed whitespace-pre-wrap break-words font-medium"
+                                    }
+                                  >
+                                    {m.text}
+                                  </p>
+                                )}
+                                {m.imageUrl && (
+                                  // eslint-disable-next-line @next/next/no-img-element
+                                  <img
+                                    src={m.imageUrl}
+                                    alt="Ảnh đính kèm"
+                                    onClick={() => setPreviewImg(m.imageUrl || null)}
+                                    className="mt-2 max-h-60 rounded-xl border border-white/30 object-cover cursor-pointer hover:opacity-95 shadow-sm"
+                                  />
+                                )}
+                              </div>
+                            )}
 
                             {/* Reactions & Expanded Emoji Bar */}
                             <div
@@ -1487,82 +1569,136 @@ export default function CompanyChatPage() {
                   })}
                 </div>
 
-                {/* FLOATING 320+ EMOJI POPOVER (Không làm xô lệch chiều cao khung chat) */}
-                {showEmojiPicker && (
-                  <div className="absolute bottom-[108px] left-3 right-3 sm:right-auto sm:w-[410px] z-30 rounded-3xl bg-white/98 backdrop-blur-md border border-indigo-200 shadow-[0_20px_50px_-10px_rgba(30,41,59,0.28)] overflow-hidden">
-                    <div className="px-3.5 py-2 bg-gradient-to-r from-slate-900 via-indigo-950 to-sky-950 text-white flex items-center justify-between">
-                      <span className="text-xs font-extrabold flex items-center gap-1.5">
-                        <Smile className="w-3.5 h-3.5 text-amber-300" /> Kho Biểu Tượng Cảm Xúc Đầy Đủ
-                      </span>
+                {/* FLOATING UNIFIED PICKER: STICKER CHIBI VIỆT (12) + 300+ EMOJI */}
+                {pickerMode !== "NONE" && (
+                  <div className="absolute bottom-[106px] left-3 right-3 sm:right-auto sm:w-[430px] z-30 rounded-3xl bg-white/98 backdrop-blur-md border border-indigo-200 shadow-[0_24px_60px_-12px_rgba(30,41,59,0.32)] overflow-hidden">
+                    <div className="px-3.5 py-2 bg-gradient-to-r from-slate-900 via-indigo-950 to-sky-950 text-white flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPickerMode("STICKER")}
+                          className={`px-3 py-1 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                            pickerMode === "STICKER"
+                              ? "bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 shadow-sm"
+                              : "bg-white/10 text-slate-200 hover:bg-white/20"
+                          }`}
+                        >
+                          <Sticker className="w-3.5 h-3.5" /> Sticker Chibi Việt (12)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPickerMode("EMOJI")}
+                          className={`px-3 py-1 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer ${
+                            pickerMode === "EMOJI"
+                              ? "bg-gradient-to-r from-cyan-400 to-indigo-500 text-white shadow-sm"
+                              : "bg-white/10 text-slate-200 hover:bg-white/20"
+                          }`}
+                        >
+                          <Smile className="w-3.5 h-3.5" /> 300+ Emoji
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setShowEmojiPicker(false)}
-                        className="p-0.5 rounded-lg hover:bg-white/15 text-white/80 hover:text-white cursor-pointer"
+                        onClick={() => setPickerMode("NONE")}
+                        className="p-1 rounded-lg hover:bg-white/15 text-white/80 hover:text-white cursor-pointer"
                       >
                         <X className="w-4 h-4" />
                       </button>
                     </div>
 
-                    {/* Category Tabs */}
-                    <div className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 overflow-x-auto no-scrollbar">
-                      {EMOJI_CATEGORIES.map((cat) => {
-                        const active = activeEmojiCat === cat.id;
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => setActiveEmojiCat(cat.id)}
-                            className={`shrink-0 px-2.5 py-1 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer ${
-                              active
-                                ? "bg-indigo-600 text-white shadow-xs"
-                                : "text-slate-600 hover:bg-indigo-50"
-                            }`}
-                          >
-                            <span>{cat.icon}</span>
-                            <span>{cat.label}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {/* Recent Row */}
-                    {recentEmojis.length > 0 && (
-                      <div className="px-3 py-1.5 bg-indigo-50/40 border-b border-slate-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                        <span className="text-[10px] font-bold text-indigo-700 shrink-0">Gần đây:</span>
-                        {recentEmojis.map((em) => (
-                          <button
-                            key={`rec-${em}`}
-                            type="button"
-                            onClick={() => {
-                              pushRecentEmoji(em);
-                              handleTextChange(text + em);
-                              inputRef.current?.focus();
-                            }}
-                            className="text-base hover:scale-125 transition-transform px-0.5 cursor-pointer"
-                          >
-                            {em}
-                          </button>
-                        ))}
+                    {pickerMode === "STICKER" ? (
+                      <div className="p-3 space-y-2 bg-gradient-to-b from-amber-50/30 to-white">
+                        <div className="text-[11px] font-bold text-slate-600 px-1 flex items-center justify-between">
+                          <span>Bấm 1 chạm để gửi Sticker Chibi ngay:</span>
+                          <span className="text-indigo-600">12 biểu cảm cực lầy</span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-2 max-h-64 overflow-y-auto pr-0.5">
+                          {CHIBI_STICKERS.map((st) => (
+                            <button
+                              key={st.id}
+                              type="button"
+                              disabled={sending || myMute.isMuted}
+                              onClick={() => submitMessage("", st.url)}
+                              className="group/stk flex flex-col items-center p-1.5 rounded-2xl border border-slate-200/80 bg-white hover:border-indigo-400 hover:bg-indigo-50/50 hover:shadow-md transition-all cursor-pointer"
+                              title={`Gửi sticker: ${st.label}`}
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={st.url}
+                                alt={st.label}
+                                className="w-16 h-16 object-contain group-hover/stk:scale-110 transition-transform"
+                              />
+                              <span className="text-[10px] font-bold text-slate-700 mt-0.5 truncate w-full text-center">
+                                {st.label}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    )}
+                    ) : (
+                      <>
+                        {/* Category Tabs */}
+                        <div className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-50 border-b border-slate-200 overflow-x-auto no-scrollbar">
+                          {EMOJI_CATEGORIES.map((cat) => {
+                            const active = activeEmojiCat === cat.id;
+                            return (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                onClick={() => setActiveEmojiCat(cat.id)}
+                                className={`shrink-0 px-2.5 py-1 rounded-xl text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer ${
+                                  active
+                                    ? "bg-indigo-600 text-white shadow-xs"
+                                    : "text-slate-600 hover:bg-indigo-50"
+                                }`}
+                              >
+                                <span>{cat.icon}</span>
+                                <span>{cat.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
 
-                    {/* Emoji Grid */}
-                    <div className="p-2.5 grid grid-cols-9 sm:grid-cols-10 gap-1 max-h-48 overflow-y-auto">
-                      {activeCategoryObj.emojis.map((em, idx) => (
-                        <button
-                          key={`${activeCategoryObj.id}-${idx}`}
-                          type="button"
-                          onClick={() => {
-                            pushRecentEmoji(em);
-                            handleTextChange(text + em);
-                            inputRef.current?.focus();
-                          }}
-                          className="text-lg hover:scale-125 hover:bg-indigo-50 rounded-xl py-1 transition-transform cursor-pointer"
-                        >
-                          {em}
-                        </button>
-                      ))}
-                    </div>
+                        {/* Recent Row */}
+                        {recentEmojis.length > 0 && (
+                          <div className="px-3 py-1.5 bg-indigo-50/40 border-b border-slate-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                            <span className="text-[10px] font-bold text-indigo-700 shrink-0">Gần đây:</span>
+                            {recentEmojis.map((em) => (
+                              <button
+                                key={`rec-${em}`}
+                                type="button"
+                                onClick={() => {
+                                  pushRecentEmoji(em);
+                                  handleTextChange(text + em);
+                                  inputRef.current?.focus();
+                                }}
+                                className="text-base hover:scale-125 transition-transform px-0.5 cursor-pointer"
+                              >
+                                {em}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {/* Emoji Grid */}
+                        <div className="p-2.5 grid grid-cols-9 sm:grid-cols-10 gap-1 max-h-48 overflow-y-auto">
+                          {activeCategoryObj.emojis.map((em, idx) => (
+                            <button
+                              key={`${activeCategoryObj.id}-${idx}`}
+                              type="button"
+                              onClick={() => {
+                                pushRecentEmoji(em);
+                                handleTextChange(text + em);
+                                inputRef.current?.focus();
+                              }}
+                              className="text-lg hover:scale-125 hover:bg-indigo-50 rounded-xl py-1 transition-transform cursor-pointer"
+                            >
+                              {em}
+                            </button>
+                          ))}
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
 
@@ -1707,10 +1843,28 @@ export default function CompanyChatPage() {
                       <button
                         type="button"
                         disabled={myMute.isMuted}
-                        onClick={() => setShowEmojiPicker((v) => !v)}
+                        onClick={() =>
+                          setPickerMode((m) => (m === "STICKER" ? "NONE" : "STICKER"))
+                        }
                         className={`p-2 rounded-xl cursor-pointer shrink-0 transition ${
-                          showEmojiPicker
+                          pickerMode === "STICKER"
                             ? "bg-gradient-to-br from-amber-400 to-orange-500 text-white shadow-xs"
+                            : "bg-orange-50 hover:bg-orange-100 text-orange-600"
+                        }`}
+                        title="Bộ Sticker Chibi Việt siêu dễ thương"
+                      >
+                        <Sticker className="w-4 h-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={myMute.isMuted}
+                        onClick={() =>
+                          setPickerMode((m) => (m === "EMOJI" ? "NONE" : "EMOJI"))
+                        }
+                        className={`p-2 rounded-xl cursor-pointer shrink-0 transition ${
+                          pickerMode === "EMOJI"
+                            ? "bg-gradient-to-br from-indigo-500 to-cyan-500 text-white shadow-xs"
                             : "bg-amber-50 hover:bg-amber-100 text-amber-600"
                         }`}
                         title="Kho 300+ Emoji đa chủ đề"
@@ -1762,7 +1916,7 @@ export default function CompanyChatPage() {
           </div>
 
           {/* RIGHT SIDEBAR: Vibrant Members Roster & Violation / Online Status */}
-          <div className="lg:col-span-3 bg-white rounded-3xl border border-slate-200/90 p-3.5 flex flex-col overflow-hidden shadow-sm">
+          <div className="bg-white rounded-3xl border border-slate-200/90 p-3 flex flex-col overflow-hidden shadow-sm">
             <div className="px-2 py-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-700 flex items-center justify-between">
               <span className="flex items-center gap-1.5">
                 <Users className="w-3.5 h-3.5 text-indigo-600" /> Đội ngũ ({members.length})

@@ -15,10 +15,8 @@ import {
   Users,
   Clock,
   BadgeDollarSign,
-  PiggyBank,
   CheckSquare,
   Monitor,
-  Megaphone,
   UserCircle,
   Bell,
   LogOut,
@@ -130,13 +128,6 @@ const NAV_ITEMS: NavItem[] = [
     module: "it",
   },
   {
-    href: "/marketing",
-    label: "Phòng Marketing",
-    icon: <Megaphone className="w-4 h-4" />,
-    roles: ["ADMIN", "MARKETING"],
-    module: "marketing",
-  },
-  {
     href: "/employees",
     label: "Nhân sự & Phân quyền",
     icon: <Users className="w-4 h-4" />,
@@ -144,8 +135,15 @@ const NAV_ITEMS: NavItem[] = [
     module: "employees",
   },
   {
+    href: "/applications",
+    label: "Hồ sơ ứng tuyển",
+    icon: <FileText className="w-4 h-4" />,
+    roles: ["ADMIN", "ACCOUNTANT"],
+    module: "employees",
+  },
+  {
     href: "/recruitment",
-    label: "Hồ sơ & Lương Giám đốc",
+    label: "Lương & Chế độ Thành viên",
     icon: <Briefcase className="w-4 h-4" />,
     roles: ["ADMIN"],
   },
@@ -294,8 +292,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (p.startsWith("/attendance")) return "attendance";
     if (p.startsWith("/approvals") || p.startsWith("/budgets")) return "approvals";
     if (p.startsWith("/it")) return "it";
-    if (p.startsWith("/marketing")) return "marketing";
-    if (p.startsWith("/employees")) return "employees";
+    if (p.startsWith("/employees") || p.startsWith("/applications")) return "employees";
     return null;
   }
 
@@ -340,7 +337,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       id: "hr",
       label: "Nhân sự",
       icon: <Users className="w-4 h-4" />,
-      hrefs: ["/attendance", "/employees", "/recruitment", "/profile"],
+      hrefs: ["/attendance", "/employees", "/applications", "/recruitment", "/profile"],
       activeCls: "bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-sm shadow-violet-500/25",
       idleCls: "text-slate-700 hover:bg-violet-50 hover:text-violet-700",
       iconCls: "text-violet-600",
@@ -350,7 +347,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       id: "ops",
       label: "Vận hành & Hệ thống",
       icon: <Monitor className="w-4 h-4" />,
-      hrefs: ["/it", "/marketing", "/audit"],
+      hrefs: ["/it", "/audit"],
       activeCls: "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm shadow-amber-500/25",
       idleCls: "text-slate-700 hover:bg-amber-50 hover:text-amber-700",
       iconCls: "text-amber-600",
@@ -801,7 +798,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                           : user?.role === "IT"
                             ? "/it"
                             : user?.role === "MARKETING"
-                              ? "/marketing"
+                              ? "/chat"
                               : "/"
                     }
                     className="hover:text-amber-400 transition-colors"
@@ -924,7 +921,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         )}
       </div>
-      <ChatbotWidget />
+      <ChatbotWidget
+        userId={user?.id}
+        userRole={user?.role}
+        employmentType={user?.employmentType}
+        userName={user?.fullName}
+      />
       <TopKpiCelebrationModal userRole={user?.role} userName={user?.fullName} />
     </div>
   );

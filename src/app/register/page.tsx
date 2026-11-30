@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
@@ -181,7 +181,6 @@ export default function RegisterPage() {
                     ) : (
                       <>
                         <option value="SALES">Phòng Sales</option>
-                        <option value="MARKETING">Phòng Marketing</option>
                         <option value="IT">Phòng IT</option>
                         <option value="ACCOUNTING">Phòng Kế toán</option>
                         <option value="LANDLORD">Chủ trọ / Đối tác (Quản lý phòng)</option>

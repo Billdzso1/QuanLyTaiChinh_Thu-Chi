@@ -7,7 +7,7 @@ export interface PermissionSet {
   delete: boolean;
 }
 
-export type RoleKey = "ADMIN" | "ACCOUNTANT" | "SALES" | "IT" | "MARKETING" | "INTERN" | "LANDLORD";
+export type RoleKey = "ADMIN" | "ACCOUNTANT" | "SALES" | "IT" | "INTERN" | "LANDLORD";
 
 export type ModuleKey =
   | "dashboard"
@@ -18,7 +18,6 @@ export type ModuleKey =
   | "payroll"
   | "approvals"
   | "it"
-  | "marketing"
   | "employees"
   | "landlord";
 
@@ -38,7 +37,6 @@ export const PERMISSION_MODULES: { key: ModuleKey; label: string; desc: string }
   { key: "payroll", label: "Lương & Hoa hồng", desc: "Tổng hợp, điều chỉnh & chi trả lương" },
   { key: "approvals", label: "Ngân sách & Phê duyệt", desc: "Đề xuất chi, ngân sách & quyết toán" },
   { key: "it", label: "Phòng IT & Dự án", desc: "Dự án, công việc & thiết bị IT" },
-  { key: "marketing", label: "Phòng Marketing", desc: "Chiến dịch & leads khách hàng" },
   { key: "employees", label: "Nhân sự & Phân quyền", desc: "Hồ sơ nhân sự, khóa TK & RBAC" },
   { key: "landlord", label: "Cổng Chủ trọ", desc: "Phòng, điện nước, cư dân & vận hành" },
 ];
@@ -48,7 +46,6 @@ export const PERMISSION_ROLES: { key: RoleKey; label: string; desc: string; badg
   { key: "ACCOUNTANT", label: "Kế toán", desc: "Thu chi, lương & công nợ", badgeClass: "bg-emerald-100 text-emerald-800 border-emerald-300" },
   { key: "SALES", label: "Sales", desc: "Khách hàng, lịch hẹn & HĐ", badgeClass: "bg-sky-100 text-sky-800 border-sky-300" },
   { key: "IT", label: "IT", desc: "Dự án, task & thiết bị", badgeClass: "bg-violet-100 text-violet-800 border-violet-300" },
-  { key: "MARKETING", label: "Marketing", desc: "Chiến dịch & leads", badgeClass: "bg-pink-100 text-pink-800 border-pink-300" },
   { key: "INTERN", label: "Thực tập sinh", desc: "Nhân sự thực tập (INTERN)", badgeClass: "bg-teal-100 text-teal-800 border-teal-300" },
   { key: "LANDLORD", label: "Chủ trọ", desc: "Phòng, điện nước & cư dân", badgeClass: "bg-neutral-900 text-amber-400 border-amber-500" },
 ];
@@ -70,7 +67,6 @@ export function getDefaultPermissionMatrix(): RolePermissionMatrix {
       payroll: { ...FULL },
       approvals: { ...FULL },
       it: { ...FULL },
-      marketing: { ...FULL },
       employees: { ...FULL },
       landlord: { ...FULL },
     },
@@ -83,7 +79,6 @@ export function getDefaultPermissionMatrix(): RolePermissionMatrix {
       payroll: { ...VIEW_CREATE_EDIT },
       approvals: { ...VIEW_CREATE_EDIT },
       it: { ...NONE },
-      marketing: { ...NONE },
       employees: { ...VIEW_ONLY },
       landlord: { ...NONE },
     },
@@ -96,7 +91,6 @@ export function getDefaultPermissionMatrix(): RolePermissionMatrix {
       payroll: { ...NONE },
       approvals: { ...VIEW_CREATE },
       it: { ...NONE },
-      marketing: { ...NONE },
       employees: { ...NONE },
       landlord: { ...NONE },
     },
@@ -109,20 +103,6 @@ export function getDefaultPermissionMatrix(): RolePermissionMatrix {
       payroll: { ...NONE },
       approvals: { ...VIEW_CREATE },
       it: { ...VIEW_CREATE_EDIT },
-      marketing: { ...NONE },
-      employees: { ...NONE },
-      landlord: { ...NONE },
-    },
-    MARKETING: {
-      dashboard: { ...NONE },
-      finance: { ...NONE },
-      sales: { ...NONE },
-      rooms: { ...NONE },
-      attendance: { ...VIEW_CREATE },
-      payroll: { ...NONE },
-      approvals: { ...VIEW_CREATE },
-      it: { ...NONE },
-      marketing: { ...VIEW_CREATE_EDIT },
       employees: { ...NONE },
       landlord: { ...NONE },
     },
@@ -135,7 +115,6 @@ export function getDefaultPermissionMatrix(): RolePermissionMatrix {
       payroll: { ...NONE },
       approvals: { ...VIEW_ONLY },
       it: { ...VIEW_ONLY },
-      marketing: { ...VIEW_ONLY },
       employees: { ...NONE },
       landlord: { ...NONE },
     },
@@ -148,7 +127,6 @@ export function getDefaultPermissionMatrix(): RolePermissionMatrix {
       payroll: { ...NONE },
       approvals: { ...NONE },
       it: { ...NONE },
-      marketing: { ...NONE },
       employees: { ...NONE },
       landlord: { ...VIEW_CREATE_EDIT },
     },

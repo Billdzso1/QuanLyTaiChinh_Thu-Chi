@@ -25,6 +25,7 @@ export interface ChatMessageItem {
   senderAvatar?: string | null;
   text: string;
   imageUrl?: string | null;
+  stickerUrl?: string | null;
   replyTo?: ChatReplyRef | null;
   isPinned?: boolean;
   isSystemNotice?: boolean;
@@ -62,10 +63,9 @@ const CHAT_FILE = path.join(process.cwd(), "data", "company-chat.json");
 
 const CHAT_CHANNELS = [
   { id: "GENERAL", name: "Nhóm Chung Toàn Công Ty", desc: "Tất cả phòng ban trao đổi & thông báo chung" },
-  { id: "CROSS_DEPT", name: "Liên Phòng Ban (Phối hợp)", desc: "Kết nối Sales • Marketing • IT • Kế toán" },
+  { id: "CROSS_DEPT", name: "Liên Phòng Ban (Phối hợp)", desc: "Kết nối Sales • IT • Kế toán" },
   { id: "SALES", name: "Phòng Sales & Hợp đồng", desc: "Trao đổi khách hàng, quỹ phòng & lịch dẫn" },
   { id: "IT", name: "Phòng IT & Kỹ thuật", desc: "Hỗ trợ kỹ thuật, dự án & hạ tầng" },
-  { id: "MARKETING", name: "Phòng Marketing", desc: "Chiến dịch quảng cáo, nội dung & leads" },
   { id: "ACCOUNTING", name: "Phòng Kế toán & Tài chính", desc: "Chứng từ, thu chi, lương & thanh toán" },
 ];
 
@@ -215,7 +215,7 @@ export async function GET(request: Request) {
     channelCounts[m.channelId] = (channelCounts[m.channelId] || 0) + 1;
     channelLastMsg[m.channelId] = {
       senderName: m.senderName,
-      text: m.text || (m.imageUrl ? "[Hình ảnh]" : ""),
+      text: m.text || (m.stickerUrl ? "[Sticker Chibi]" : m.imageUrl ? "[Hình ảnh]" : ""),
       createdAt: m.createdAt,
     };
   }
@@ -277,6 +277,7 @@ export async function POST(request: Request) {
   const channelId = String(body.channelId || "GENERAL");
   const text = String(body.text || "").trim();
   const imageUrl = body.imageUrl ? String(body.imageUrl) : null;
+  const stickerUrl = body.stickerUrl ? String(body.stickerUrl) : null;
   const replyTo: ChatReplyRef | null =
     body.replyTo && body.replyTo.id
       ? {
@@ -286,8 +287,8 @@ export async function POST(request: Request) {
         }
       : null;
 
-  if (!text && !imageUrl) {
-    return NextResponse.json({ error: "Vui lòng nhập nội dung hoặc chọn ảnh" }, { status: 400 });
+  if (!text && !imageUrl && !stickerUrl) {
+    return NextResponse.json({ error: "Vui lòng nhập nội dung, chọn sticker hoặc ảnh" }, { status: 400 });
   }
 
   const [store, liveState] = await Promise.all([readChatStore(), readLiveState()]);
@@ -393,6 +394,7 @@ export async function POST(request: Request) {
       senderAvatar: user.avatar,
       text,
       imageUrl,
+      stickerUrl,
       replyTo,
       reactions: {},
       createdAt: new Date().toISOString(),

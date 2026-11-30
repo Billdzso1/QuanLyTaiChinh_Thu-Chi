@@ -1111,7 +1111,6 @@ export default function EmployeesPage() {
                     >
                       <option value="SALES">Phòng Sales</option>
                       <option value="IT">Phòng IT</option>
-                      <option value="MARKETING">Phòng Marketing</option>
                       <option value="ACCOUNTANT">Phòng Kế toán</option>
                       <option value="ADMIN">Ban Giám đốc (Admin)</option>
                       <option value="LANDLORD">Chủ trọ / Đối tác</option>

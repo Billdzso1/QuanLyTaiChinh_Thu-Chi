@@ -6,8 +6,6 @@ import { logAudit } from "@/lib/audit";
 
 const DEPT_ROLE_MAP: Record<string, { role: string; defaultPosition: string }> = {
   SALES: { role: "SALES", defaultPosition: "Nhân viên Sales" },
-  MARKETING: { role: "MARKETING", defaultPosition: "Nhân viên Marketing" },
-  MKT: { role: "MARKETING", defaultPosition: "Nhân viên Marketing" },
   IT: { role: "IT", defaultPosition: "Nhân viên IT" },
   ACCOUNTING: { role: "ACCOUNTANT", defaultPosition: "Nhân viên Kế toán" },
   ACC: { role: "ACCOUNTANT", defaultPosition: "Nhân viên Kế toán" },
@@ -17,7 +15,7 @@ const DEPT_ROLE_MAP: Record<string, { role: string; defaultPosition: string }> =
 
 export async function GET() {
   const departments = await prisma.department.findMany({
-    where: { code: { in: ["SALES", "MARKETING", "IT", "ACCOUNTING"] } },
+    where: { code: { in: ["SALES", "IT", "ACCOUNTING"] } },
     select: { id: true, code: true, name: true },
     orderBy: { name: "asc" },
   });

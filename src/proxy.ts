@@ -12,6 +12,7 @@ const PUBLIC_PATHS = [
   "/api/auth/human-check",
   "/api/settings/logo",
   "/uploads/",
+  "/stickers/",
 ];
 
 export async function proxy(request: NextRequest) {

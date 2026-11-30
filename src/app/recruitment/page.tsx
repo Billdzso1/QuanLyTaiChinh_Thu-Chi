@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect, useState } from "react";
 import { AppShell } from "@/components/AppShell";
@@ -84,7 +84,7 @@ const APP_STATUS_LABELS: Record<string, string> = {
 };
 
 export default function RecruitmentDirectorPage() {
-  const [tab, setTab] = useState<"APPLICATIONS" | "MEMBERS_SALARY">("APPLICATIONS");
+  const [tab, setTab] = useState<"APPLICATIONS" | "MEMBERS_SALARY">("MEMBERS_SALARY");
   const [applications, setApplications] = useState<JobApp[]>([]);
   const [members, setMembers] = useState<Member[]>([]);
   const [typeFilter, setTypeFilter] = useState<"ALL" | "FULL_TIME" | "INTERN">("ALL");
@@ -298,15 +298,12 @@ export default function RecruitmentDirectorPage() {
             >
               <Download className="w-4 h-4" /> Xuất Excel
             </button>
-            <button
-              onClick={() => {
-                setEditingAppId(null);
-                setShowAppModal(true);
-              }}
+            <a
+              href="/applications"
               className="px-4 py-2 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white border border-indigo-500/30 shadow-sm shadow-indigo-500/20 text-sm font-medium inline-flex items-center gap-2 cursor-pointer"
             >
-              <Plus className="w-4 h-4" /> Thêm hồ sơ xin việc
-            </button>
+              <Briefcase className="w-4 h-4" /> Mở trang Hồ sơ ứng tuyển →
+            </a>
           </div>
         </div>
 
@@ -768,7 +765,6 @@ export default function RecruitmentDirectorPage() {
                     >
                       <option value="SALES">Phòng Sales</option>
                       <option value="IT">Phòng IT</option>
-                      <option value="MARKETING">Phòng Marketing</option>
                       <option value="ACCOUNTING">Phòng Kế toán</option>
                     </select>
                   </div>

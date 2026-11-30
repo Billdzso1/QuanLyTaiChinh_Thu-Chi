@@ -12,7 +12,6 @@ const DEMO_ACCOUNTS = [
   { label: "Kế toán", email: "ketoan@ndahome.vn" },
   { label: "Sales (Phụ trách nhóm)", email: "sales1@ndahome.vn" },
   { label: "IT (Phụ trách nhóm)", email: "it1@ndahome.vn" },
-  { label: "Marketing (Phụ trách nhóm)", email: "mkt1@ndahome.vn" },
   { label: "Chủ trọ / Đối tác", email: "chutro@ndahome.vn" },
 ];
 
@@ -51,7 +50,6 @@ export default function LoginPage() {
           ACCOUNTANT: "/",
           SALES: "/sales",
           IT: "/it",
-          MARKETING: "/marketing",
           LANDLORD: "/landlord",
         };
         router.push(homeByRole[role] || "/attendance");
