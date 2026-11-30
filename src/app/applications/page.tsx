@@ -23,6 +23,11 @@ import {
   XCircle,
   Send,
   RefreshCw,
+  CalendarClock,
+  Copy,
+  MapPin,
+  Phone,
+  Mail,
 } from "lucide-react";
 
 interface JobApp {
@@ -53,7 +58,7 @@ const APP_STATUS_LABELS: Record<string, string> = {
   NEW: "Mới nộp",
   INTERVIEWING: "Đang phỏng vấn",
   PASSED: "Đạt phỏng vấn",
-  REJECTED: "Không đạt",
+  REJECTED: "Không đậu phỏng vấn",
   ONBOARDED: "Đã nhận việc",
 };
 
@@ -108,6 +113,21 @@ export default function ApplicationsPage() {
   const [breakdownCategory, setBreakdownCategory] = useState<
     "ALL" | "PERSONAL_JD" | "RESULTS_IMPACT" | "MINDSET_POTENTIAL" | "RED_FLAGS_TRUST"
   >("ALL");
+
+  // Hẹn phỏng vấn / Không phỏng vấn
+  const [scheduleApp, setScheduleApp] = useState<JobApp | null>(null);
+  const [scheduleForm, setScheduleForm] = useState({
+    interviewTime: "",
+    interviewLocation: "Tòa nhà More Building, Số 36 Mạc Đĩnh Chi, Phường Tân Định, TP.HCM",
+    targetEmail: "",
+    targetPhone: "",
+    interviewNote: "",
+  });
+  const [scheduling, setScheduling] = useState(false);
+  const [scheduleResult, setScheduleResult] = useState<{
+    emailSent: boolean;
+    confirmationText: string;
+  } | null>(null);
   const [scanningAll, setScanningAll] = useState(false);
   const [scanningId, setScanningId] = useState<string | null>(null);
   const [aiTargetApp, setAiTargetApp] = useState<JobApp | null>(null);
@@ -282,6 +302,71 @@ export default function ApplicationsPage() {
       body: JSON.stringify({ id, status }),
     });
     load();
+  }
+
+  async function handleNoInterview(app: JobApp) {
+    if (!confirm(`Đánh dấu "${app.fullName}" là Không phỏng vấn (Không đậu phỏng vấn)?`)) return;
+    const res = await fetch("/api/recruitment", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ entity: "NO_INTERVIEW", id: app.id }),
+    });
+    if (res.ok) {
+      setMsg(`Đã chuyển "${app.fullName}" sang trạng thái Không đậu phỏng vấn.`);
+      load();
+    }
+  }
+
+  function openScheduleModal(app: JobApp) {
+    const scan = scans[app.id];
+    const defaultDt = app.interviewDate
+      ? app.interviewDate.includes("T")
+        ? app.interviewDate.slice(0, 16)
+        : `${app.interviewDate}T09:00`
+      : "";
+    setScheduleApp(app);
+    setScheduleResult(null);
+    setScheduleForm({
+      interviewTime: defaultDt,
+      interviewLocation: "Tòa nhà More Building, Số 36 Mạc Đĩnh Chi, Phường Tân Định, TP.HCM",
+      targetEmail: scan?.cvEmail || app.email || "",
+      targetPhone: scan?.cvPhone || app.phone || "",
+      interviewNote: "",
+    });
+  }
+
+  async function handleScheduleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!scheduleApp || !scheduleForm.interviewTime || scheduling) return;
+    setScheduling(true);
+    try {
+      const res = await fetch("/api/recruitment", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          entity: "SCHEDULE_INTERVIEW",
+          id: scheduleApp.id,
+          ...scheduleForm,
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok) {
+        setMsg(d.error || "Không thể đặt lịch phỏng vấn");
+        return;
+      }
+      setScheduleResult({
+        emailSent: Boolean(d.emailSent),
+        confirmationText: d.confirmationText || "",
+      });
+      setMsg(
+        d.emailSent
+          ? `Đã hẹn phỏng vấn & gửi Email xác nhận cho ${scheduleApp.fullName} (${scheduleForm.targetEmail})!`
+          : `Đã lưu lịch hẹn phỏng vấn cho ${scheduleApp.fullName}! Bạn có thể copy nội dung xác nhận gửi qua Zalo/SĐT.`
+      );
+      await load();
+    } finally {
+      setScheduling(false);
+    }
   }
 
   async function handleOnboard(app: JobApp) {
@@ -495,10 +580,10 @@ export default function ApplicationsPage() {
             onClick={() => setStatusFilter("PASSED")}
             className="text-left bg-white p-4 rounded-2xl border border-emerald-200 hover:shadow-md transition cursor-pointer"
           >
-            <div className="text-xs text-neutral-500">Đạt / Không đạt</div>
+            <div className="text-xs text-neutral-500">Đạt / Không đậu phỏng vấn</div>
             <div className="text-2xl font-bold text-emerald-600 mt-1">
               {applications.filter((a) => ["PASSED", "ONBOARDED"].includes(a.status)).length} Đạt /{" "}
-              {applications.filter((a) => a.status === "REJECTED").length} Rớt
+              {applications.filter((a) => a.status === "REJECTED").length} Không đậu PV
             </div>
             <div className="text-[11px] text-emerald-600 mt-1">Bấm để lọc Đạt →</div>
           </button>
@@ -627,7 +712,7 @@ export default function ApplicationsPage() {
                 },
                 {
                   key: "REJECTED" as const,
-                  label: `Không đạt (${applications.filter((a) => a.status === "REJECTED").length})`,
+                  label: `Không đậu phỏng vấn (${applications.filter((a) => a.status === "REJECTED").length})`,
                 },
               ].map((st) => (
                 <button
@@ -669,9 +754,6 @@ export default function ApplicationsPage() {
                       filteredApps.map((a) => {
                         const scan = scans[a.id];
                         const badge = scan ? VERDICT_BADGE[scan.verdict] : null;
-                        const warnPreview = scan
-                          ? [...scan.missingPersonalInfo, ...scan.sloppyWarnings].slice(0, 2).join(" • ")
-                          : "";
 
                         return (
                           <tr
@@ -731,15 +813,17 @@ export default function ApplicationsPage() {
                                       {badge.label} ({scan.score}đ)
                                     </span>
                                   </div>
-                                  {warnPreview ? (
-                                    <div className="text-[11px] text-rose-600 line-clamp-2">
-                                      ⚠ {warnPreview}
-                                    </div>
-                                  ) : (
-                                    <div className="text-[11px] text-emerald-700 line-clamp-2">
-                                      {scan.recommendAction}
-                                    </div>
-                                  )}
+                                  <div
+                                    className={`text-[11px] line-clamp-2 ${
+                                      scan.verdict === "NOT_POTENTIAL"
+                                        ? "text-rose-600"
+                                        : "text-emerald-700"
+                                    }`}
+                                  >
+                                    {scan.verdict === "NOT_POTENTIAL"
+                                      ? "Chưa đạt tiêu chí — bấm Yếu tố (+/-) xem chi tiết"
+                                      : scan.recommendAction}
+                                  </div>
                                   <div className="flex items-center gap-2 flex-wrap pt-0.5">
                                     <button
                                       type="button"
@@ -828,7 +912,30 @@ export default function ApplicationsPage() {
                             </td>
 
                             <td className="px-4 py-3 text-right">
-                              <div className="inline-flex items-center gap-1">
+                              <div className="inline-flex items-center gap-1 flex-wrap justify-end">
+                                {scan && scan.verdict === "NOT_POTENTIAL" ? (
+                                  a.status !== "REJECTED" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleNoInterview(a)}
+                                      className="px-2 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                                      title="Điểm thấp / Không triển vọng — Không phỏng vấn"
+                                    >
+                                      <XCircle className="w-3 h-3" /> Không phỏng vấn
+                                    </button>
+                                  )
+                                ) : (
+                                  a.status !== "ONBOARDED" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openScheduleModal(a)}
+                                      className="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-medium inline-flex items-center gap-1 cursor-pointer"
+                                      title="Hẹn phỏng vấn & gửi thông báo xác nhận"
+                                    >
+                                      <CalendarClock className="w-3 h-3" /> Hẹn phỏng vấn
+                                    </button>
+                                  )
+                                )}
                                 {a.status !== "ONBOARDED" && (
                                   <button
                                     onClick={() => handleOnboard(a)}
@@ -1461,6 +1568,178 @@ export default function ApplicationsPage() {
             </div>
           );
         })()}
+
+        {/* Modal Hẹn phỏng vấn & Gửi thông báo xác nhận cho ứng viên */}
+        {scheduleApp && (
+          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
+            <div className="bg-white rounded-2xl max-w-lg w-full p-5 space-y-4 shadow-2xl my-6">
+              <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+                <div>
+                  <h3 className="text-base font-bold text-neutral-900 flex items-center gap-1.5">
+                    <CalendarClock className="w-4 h-4 text-indigo-600" /> Hẹn phỏng vấn &amp; Gửi xác nhận
+                  </h3>
+                  <p className="text-xs text-neutral-500">
+                    Ứng viên: <strong>{scheduleApp.fullName}</strong> • {scheduleApp.position}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setScheduleApp(null)}
+                  className="text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {!scheduleResult ? (
+                <form onSubmit={handleScheduleSubmit} className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Email nhận thông báo (theo CV)
+                      </label>
+                      <input
+                        type="email"
+                        value={scheduleForm.targetEmail}
+                        onChange={(e) =>
+                          setScheduleForm({ ...scheduleForm, targetEmail: e.target.value })
+                        }
+                        placeholder="email@gmail.com"
+                        className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        SĐT / Zalo (theo CV)
+                      </label>
+                      <input
+                        value={scheduleForm.targetPhone}
+                        onChange={(e) =>
+                          setScheduleForm({ ...scheduleForm, targetPhone: e.target.value })
+                        }
+                        placeholder="09xxxxxxxx"
+                        className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Thời gian phỏng vấn *
+                    </label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={scheduleForm.interviewTime}
+                      onChange={(e) =>
+                        setScheduleForm({ ...scheduleForm, interviewTime: e.target.value })
+                      }
+                      className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Địa điểm / Hình thức phỏng vấn *
+                    </label>
+                    <input
+                      required
+                      value={scheduleForm.interviewLocation}
+                      onChange={(e) =>
+                        setScheduleForm({ ...scheduleForm, interviewLocation: e.target.value })
+                      }
+                      className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Ghi chú thêm cho ứng viên (tùy chọn)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={scheduleForm.interviewNote}
+                      onChange={(e) =>
+                        setScheduleForm({ ...scheduleForm, interviewNote: e.target.value })
+                      }
+                      placeholder="VD: Mang theo laptop cá nhân / đến trước 10 phút..."
+                      className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-xs"
+                    />
+                  </div>
+
+                  <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-3 text-[11px] text-indigo-900 space-y-1">
+                    <div className="font-bold">Thông tin liên hệ Công ty đính kèm tự động:</div>
+                    <div className="flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                      <span>Tòa nhà More Building, Số 36 Mạc Đĩnh Chi, P. Tân Định, TP.HCM</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex items-center gap-1">
+                        <Phone className="w-3 h-3 text-indigo-600" /> 098.48.43.052
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Mail className="w-3 h-3 text-indigo-600" /> contact@ndahome.com
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setScheduleApp(null)}
+                      className="px-3.5 py-2 rounded-lg border border-neutral-200 text-xs font-medium cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={scheduling}
+                      className="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {scheduling ? "Đang gửi..." : "Xác nhận & Gửi thông báo"}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <div className="space-y-3">
+                  <div
+                    className={`p-3 rounded-xl border text-xs ${
+                      scheduleResult.emailSent
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                        : "bg-amber-50 border-amber-200 text-amber-800"
+                    }`}
+                  >
+                    {scheduleResult.emailSent
+                      ? `✅ Đã gửi Email mời phỏng vấn tới ${scheduleForm.targetEmail} thành công!`
+                      : `✅ Đã lưu lịch hẹn phỏng vấn! (Chưa cấu hình SMTP nên bạn hãy copy tin nhắn bên dưới gửi qua Zalo/SĐT ${scheduleForm.targetPhone})`}
+                  </div>
+                  <pre className="whitespace-pre-wrap bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-700 font-sans leading-relaxed">
+                    {scheduleResult.confirmationText}
+                  </pre>
+                  <div className="flex justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(scheduleResult.confirmationText);
+                        setMsg("Đã copy nội dung xác nhận lịch phỏng vấn!");
+                      }}
+                      className="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Copy gửi Zalo / SĐT
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScheduleApp(null)}
+                      className="px-3.5 py-2 rounded-lg bg-neutral-900 text-white text-xs font-medium cursor-pointer"
+                    >
+                      Đóng
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </AppShell>
   );

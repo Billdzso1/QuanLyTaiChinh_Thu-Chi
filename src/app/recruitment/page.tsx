@@ -79,7 +79,7 @@ const APP_STATUS_LABELS: Record<string, string> = {
   NEW: "Mới nộp",
   INTERVIEWING: "Đang phỏng vấn",
   PASSED: "Đạt phỏng vấn",
-  REJECTED: "Không đạt",
+  REJECTED: "Không đậu phỏng vấn",
   ONBOARDED: "Đã nhận việc",
 };
 

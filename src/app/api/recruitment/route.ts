@@ -197,6 +197,58 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ member: updated });
   }
 
+  if (body.entity === "NO_INTERVIEW") {
+    const updated = await prisma.jobApplication.update({
+      where: { id: body.id },
+      data: { status: "REJECTED" },
+    });
+    await logAudit({
+      userId: user.id,
+      action: "REJECT_INTERVIEW",
+      entity: "JobApplication",
+      entityId: updated.id,
+      details: `Đánh dấu Không phỏng vấn (Không đậu) cho ${updated.fullName}`,
+    });
+    return NextResponse.json({ application: updated });
+  }
+
+  if (body.entity === "SCHEDULE_INTERVIEW") {
+    const interviewTime = String(body.interviewTime || "").trim();
+    const interviewLocation = String(body.interviewLocation || "").trim();
+    const targetEmail = body.targetEmail ? String(body.targetEmail).trim() : null;
+    const targetPhone = body.targetPhone ? String(body.targetPhone).trim() : null;
+    const interviewNote = body.interviewNote ? String(body.interviewNote).trim() : null;
+
+    if (!interviewTime) {
+      return NextResponse.json({ error: "Vui lòng chọn thời gian phỏng vấn" }, { status: 400 });
+    }
+
+    const updated = await prisma.jobApplication.update({
+      where: { id: body.id },
+      data: {
+        status: "INTERVIEWING",
+        interviewDate: interviewTime,
+      },
+    });
+
+    const notifyResult = await notifyInterviewSchedule({
+      actorId: user.id,
+      candidateName: updated.fullName,
+      candidateEmail: targetEmail || updated.email,
+      candidatePhone: targetPhone || updated.phone,
+      position: updated.position,
+      interviewTime,
+      interviewLocation,
+      note: interviewNote,
+      link: "/applications",
+    });
+
+    return NextResponse.json({
+      application: updated,
+      ...notifyResult,
+    });
+  }
+
   const updated = await prisma.jobApplication.update({
     where: { id: body.id },
     data: {

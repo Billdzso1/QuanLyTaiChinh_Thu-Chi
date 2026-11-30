@@ -38,7 +38,7 @@ export async function GET() {
 
   // Tự động quét các hồ sơ mới hoặc cập nhật sang bộ xét 4 nhóm v4
   for (const app of applications) {
-    if (!scans[app.id] || scans[app.id].scanVersion !== 4) {
+    if (!scans[app.id] || scans[app.id].scanVersion !== 8) {
       scans[app.id] = await evaluateCandidateCv(app);
       changed = true;
     }
@@ -93,7 +93,7 @@ export async function POST(request: Request) {
     const applications = await prisma.jobApplication.findMany({ orderBy: { createdAt: "desc" } });
     let changed = false;
     for (const app of applications) {
-      if (!scans[app.id] || scans[app.id].scanVersion !== 4) {
+      if (!scans[app.id] || scans[app.id].scanVersion !== 8) {
         scans[app.id] = await evaluateCandidateCv(app);
         changed = true;
       }
