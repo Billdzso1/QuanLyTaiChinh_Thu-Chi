@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { AttachmentPreviewModal } from "@/components/AttachmentPreviewModal";
+import { MeterCropScanModal } from "@/components/MeterCropScanModal";
 import { buildUtilityBillHtml, printUtilityBillPdf, UtilityBillPrintData } from "@/lib/utilityBillPrint";
 import { scanMeterReadingFromImage } from "@/lib/smartScan";
 import {
@@ -30,6 +31,7 @@ import {
   AlertTriangle,
   ScanLine,
   Camera,
+  Crop,
   User,
   Phone,
   MapPin,
@@ -153,6 +155,13 @@ export default function LandlordUtilitiesPage() {
   const [showElecScanBoxes, setShowElecScanBoxes] = useState(true);
   const [showWaterScanBoxes, setShowWaterScanBoxes] = useState(true);
   const [scanStates, setScanStates] = useState<Record<MeterSlotKey, SlotScanState>>(INITIAL_SCAN_STATE);
+  const [slotFiles, setSlotFiles] = useState<Partial<Record<MeterSlotKey, File>>>({});
+  const [cropModalTarget, setCropModalTarget] = useState<{
+    slot: MeterSlotKey;
+    meterType: "ELECTRIC" | "WATER";
+    imgUrl: string;
+    label: string;
+  } | null>(null);
 
   // Chế độ nhập: Từng phòng vs Cả dãy trọ + Bậc thang + Lọc thu tiền + PDF tùy chọn ảnh + Gửi phiếu thu
   const [entryMode, setEntryMode] = useState<"SINGLE" | "BULK">("SINGLE");
@@ -317,6 +326,7 @@ export default function LandlordUtilitiesPage() {
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = "";
+    setSlotFiles((prev) => ({ ...prev, [slot]: file }));
 
     const imgField = `${slot}Img` as
       | "oldElectricImg"
@@ -362,7 +372,7 @@ export default function LandlordUtilitiesPage() {
           statusText:
             scanRes.reading !== null
               ? `Đã tự điền chỉ số: ${scanRes.reading}`
-              : "Đã lưu ảnh — vui lòng kiểm tra/nhập số bên dưới",
+              : "Đã lưu ảnh — bấm 'Khoanh số' trên ảnh để quét chuẩn",
           candidates: scanRes.candidates.slice(0, 4),
         },
       }));
@@ -664,16 +674,30 @@ export default function LandlordUtilitiesPage() {
               onClick={() => setZoomImageUrl(params.imgUrl)}
               className="w-full h-full object-cover cursor-pointer"
             />
-            <div className="absolute inset-x-0 bottom-0 bg-slate-950/70 backdrop-blur-xs px-2 py-1 flex items-center justify-between text-[10px] text-white">
+            <div className="absolute inset-x-0 bottom-0 bg-slate-950/75 backdrop-blur-xs px-2 py-1 flex items-center justify-between gap-1 text-[10px] text-white">
               <button
                 type="button"
                 onClick={() => setZoomImageUrl(params.imgUrl)}
                 className="inline-flex items-center gap-1 font-bold text-cyan-300 cursor-pointer"
               >
-                <Eye className="w-3 h-3" /> Xem ảnh
+                <Eye className="w-3 h-3" /> Xem
               </button>
-              <label className="inline-flex items-center gap-1 font-bold text-white hover:text-amber-300 cursor-pointer">
-                <Camera className="w-3 h-3" /> Quét lại
+              <button
+                type="button"
+                onClick={() =>
+                  setCropModalTarget({
+                    slot: params.slot,
+                    meterType: params.meterType,
+                    imgUrl: params.imgUrl,
+                    label: params.sideLabel,
+                  })
+                }
+                className="inline-flex items-center gap-1 font-bold text-amber-300 hover:text-amber-200 cursor-pointer"
+              >
+                <Crop className="w-3 h-3" /> Khoanh số
+              </button>
+              <label className="inline-flex items-center gap-1 font-bold text-white hover:text-cyan-200 cursor-pointer">
+                <Camera className="w-3 h-3" /> Đổi ảnh
                 <input
                   type="file"
                   accept="image/*"
@@ -2224,6 +2248,34 @@ export default function LandlordUtilitiesPage() {
           url={zoomImageUrl}
           title="Ảnh chụp mặt đồng hồ Điện – Nước thực tế"
           onClose={() => setZoomImageUrl(null)}
+        />
+
+        <MeterCropScanModal
+          open={Boolean(cropModalTarget)}
+          imgUrl={cropModalTarget?.imgUrl || ""}
+          sourceFile={cropModalTarget ? slotFiles[cropModalTarget.slot] : null}
+          meterType={cropModalTarget?.meterType || "ELECTRIC"}
+          label={cropModalTarget?.label || ""}
+          onClose={() => setCropModalTarget(null)}
+          onScanned={(scanRes) => {
+            if (!cropModalTarget) return;
+            const slot = cropModalTarget.slot;
+            if (scanRes.reading !== null) {
+              setForm((prev) => ({ ...prev, [slot]: String(scanRes.reading) }));
+            }
+            setScanStates((prev) => ({
+              ...prev,
+              [slot]: {
+                scanning: false,
+                progress: 100,
+                statusText:
+                  scanRes.reading !== null
+                    ? `Đã quét vùng chọn: ${scanRes.reading}`
+                    : "Chưa đọc rõ — hãy khoanh sát lại vùng số hoặc nhập tay",
+                candidates: scanRes.candidates.slice(0, 4),
+              },
+            }));
+          }}
         />
       </div>
     </AppShell>

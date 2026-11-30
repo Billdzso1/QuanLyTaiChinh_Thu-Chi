@@ -271,37 +271,202 @@ export function parsePayrollItems(
   return items;
 }
 
+export interface MeterCropRect {
+  x: number; // 0..1 normalized
+  y: number; // 0..1 normalized
+  width: number; // 0..1 normalized
+  height: number; // 0..1 normalized
+}
+
 export interface MeterScanResult {
   reading: number | null;
   rawText: string;
   candidates: number[];
+  usedVisionAi?: boolean;
 }
 
-async function preprocessMeterImage(file: File): Promise<Blob | File> {
-  if (typeof window === "undefined" || typeof document === "undefined") return file;
+const SEVEN_SEG_MAP: { digit: string; segs: number[] }[] = [
+  { digit: "0", segs: [1, 1, 1, 1, 1, 1, 0] },
+  { digit: "1", segs: [0, 1, 1, 0, 0, 0, 0] },
+  { digit: "2", segs: [1, 1, 0, 1, 1, 0, 1] },
+  { digit: "3", segs: [1, 1, 1, 1, 0, 0, 1] },
+  { digit: "4", segs: [0, 1, 1, 0, 0, 1, 1] },
+  { digit: "5", segs: [1, 0, 1, 1, 0, 1, 1] },
+  { digit: "6", segs: [1, 0, 1, 1, 1, 1, 1] },
+  { digit: "7", segs: [1, 1, 1, 0, 0, 0, 0] },
+  { digit: "8", segs: [1, 1, 1, 1, 1, 1, 1] },
+  { digit: "9", segs: [1, 1, 1, 1, 0, 1, 1] },
+];
+
+function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | null {
+  if (w < 20 || h < 12) return null;
+  const sorted = Array.from(gray).sort((a, b) => a - b);
+  const darkP = sorted[Math.floor(sorted.length * 0.12)] ?? 40;
+  const lightP = sorted[Math.floor(sorted.length * 0.78)] ?? 200;
+  if (lightP - darkP < 25) return null;
+  const globalThr = darkP + (lightP - darkP) * 0.45;
+  const isDarkGlobal = (x: number, y: number) =>
+    x >= 0 && x < w && y >= 0 && y < h && gray[y * w + x] < globalThr;
+
+  const colCounts = new Array<number>(w).fill(0);
+  for (let x = 0; x < w; x++) {
+    for (let y = 0; y < h; y++) {
+      if (isDarkGlobal(x, y)) colCounts[x]++;
+    }
+  }
+
+  const boxes: { x0: number; x1: number; y0: number; y1: number; bw: number; bh: number }[] = [];
+  let inBox = false;
+  let startX = 0;
+  for (let x = 0; x < w; x++) {
+    if (colCounts[x] >= 2 && !inBox) {
+      inBox = true;
+      startX = x;
+    } else if ((colCounts[x] < 2 || x === w - 1) && inBox) {
+      const endX = colCounts[x] < 2 ? x - 1 : x;
+      inBox = false;
+      if (endX - startX >= 2) {
+        let minY = h;
+        let maxY = -1;
+        for (let y = 0; y < h; y++) {
+          for (let xx = startX; xx <= endX; xx++) {
+            if (isDarkGlobal(xx, y)) {
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+        const bw = endX - startX + 1;
+        const bh = maxY - minY + 1;
+        if (bh >= h * 0.35 && bh <= h * 0.96 && bw >= 3 && bw < bh * 1.2) {
+          boxes.push({ x0: startX, x1: endX, y0: minY, y1: maxY, bw, bh });
+        }
+      }
+    }
+  }
+
+  if (boxes.length < 2 || boxes.length > 7) return null;
+
+  let out = "";
+  for (const b of boxes) {
+    if (b.bw / b.bh < 0.38) {
+      out += "1";
+      continue;
+    }
+    const boxVals: number[] = [];
+    for (let y = b.y0; y <= b.y1; y++) {
+      for (let x = b.x0; x <= b.x1; x++) boxVals.push(gray[y * w + x]);
+    }
+    boxVals.sort((a, c) => a - c);
+    const bDark = boxVals[Math.floor(boxVals.length * 0.15)] ?? darkP;
+    const bLight = boxVals[Math.floor(boxVals.length * 0.85)] ?? lightP;
+    const localThr = bDark + (bLight - bDark) * 0.5;
+
+    const density = (rx0: number, rx1: number, ry0: number, ry1: number) => {
+      const yStart = Math.max(b.y0, Math.floor(b.y0 + ry0 * b.bh));
+      const yEnd = Math.min(b.y1, Math.ceil(b.y0 + ry1 * b.bh));
+      let dark = 0;
+      let total = 0;
+      for (let y = yStart; y <= yEnd; y++) {
+        const yNorm = (y - b.y0) / Math.max(1, b.bh);
+        const slantShift = (0.5 - yNorm) * 0.18 * b.bw;
+        const xStart = Math.max(b.x0, Math.floor(b.x0 + rx0 * b.bw + slantShift));
+        const xEnd = Math.min(b.x1, Math.ceil(b.x0 + rx1 * b.bw + slantShift));
+        for (let x = xStart; x <= xEnd; x++) {
+          total++;
+          if (gray[y * w + x] < localThr) dark++;
+        }
+      }
+      return total > 0 ? dark / total : 0;
+    };
+
+    const segDensities = [
+      density(0.24, 0.76, 0.0, 0.18),
+      density(0.7, 1.0, 0.12, 0.45),
+      density(0.7, 1.0, 0.55, 0.88),
+      density(0.24, 0.76, 0.82, 1.0),
+      density(0.0, 0.3, 0.55, 0.88),
+      density(0.0, 0.3, 0.12, 0.45),
+      density(0.24, 0.76, 0.41, 0.59),
+    ];
+    const segBits = segDensities.map((d) => (d >= 0.35 ? 1 : 0));
+
+    let bestDigit = "";
+    let bestDist = 99;
+    for (const pat of SEVEN_SEG_MAP) {
+      let dist = 0;
+      for (let i = 0; i < 7; i++) if (pat.segs[i] !== segBits[i]) dist++;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestDigit = pat.digit;
+      }
+    }
+    if (!bestDigit || bestDist > 2) return null;
+    out += bestDigit;
+  }
+
+  const parsed = Number(out);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+async function preprocessMeterImage(
+  file: File,
+  cropRect?: MeterCropRect
+): Promise<{ blob: Blob | File; sevenSegCandidate: number | null }> {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return { blob: file, sevenSegCandidate: null };
+  }
   return new Promise((resolve) => {
     const img = new Image();
     const objectUrl = URL.createObjectURL(file);
     img.onload = () => {
       try {
-        const targetWidth = Math.min(1600, Math.max(900, img.width * 1.6));
-        const scale = targetWidth / Math.max(1, img.width);
+        const sx = cropRect ? Math.max(0, Math.round(cropRect.x * img.width)) : 0;
+        const sy = cropRect ? Math.max(0, Math.round(cropRect.y * img.height)) : 0;
+        const sw = cropRect
+          ? Math.max(20, Math.min(img.width - sx, Math.round(cropRect.width * img.width)))
+          : img.width;
+        const sh = cropRect
+          ? Math.max(16, Math.min(img.height - sy, Math.round(cropRect.height * img.height)))
+          : img.height;
+
+        const targetWidth = cropRect
+          ? Math.min(1200, Math.max(600, sw * 2.5))
+          : Math.min(1600, Math.max(900, sw * 1.5));
+        const scale = targetWidth / Math.max(1, sw);
+        const cw = Math.round(sw * scale);
+        const ch = Math.round(sh * scale);
+
         const canvas = document.createElement("canvas");
-        canvas.width = Math.round(img.width * scale);
-        canvas.height = Math.round(img.height * scale);
+        canvas.width = cw;
+        canvas.height = ch;
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           URL.revokeObjectURL(objectUrl);
-          resolve(file);
+          resolve({ blob: file, sevenSegCandidate: null });
           return;
         }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+        const imgData = ctx.getImageData(0, 0, cw, ch);
         const d = imgData.data;
-        // Tăng tương phản chữ số trên mặt kính đồng hồ điện / đồng hồ nước
-        for (let i = 0; i < d.length; i += 4) {
-          const gray = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
-          const contrasted = Math.max(0, Math.min(255, (gray - 128) * 1.45 + 128));
+
+        const grayArr = new Uint8Array(cw * ch);
+        let minG = 255;
+        let maxG = 0;
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          const g = Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]);
+          grayArr[p] = g;
+          if (g < minG) minG = g;
+          if (g > maxG) maxG = g;
+        }
+
+        const sevenSegCandidate = cropRect ? decode7SegFromGray(grayArr, cw, ch) : null;
+
+        // Kéo giãn tương phản cục bộ trên vùng đã chọn / toàn ảnh
+        const range = Math.max(30, maxG - minG);
+        for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+          const norm = ((grayArr[p] - minG) / range) * 255;
+          const contrasted = Math.max(0, Math.min(255, (norm - 128) * 1.6 + 128));
           d[i] = contrasted;
           d[i + 1] = contrasted;
           d[i + 2] = contrasted;
@@ -310,19 +475,19 @@ async function preprocessMeterImage(file: File): Promise<Blob | File> {
         URL.revokeObjectURL(objectUrl);
         canvas.toBlob(
           (blob) => {
-            resolve(blob || file);
+            resolve({ blob: blob || file, sevenSegCandidate });
           },
           "image/png",
           0.95
         );
       } catch {
         URL.revokeObjectURL(objectUrl);
-        resolve(file);
+        resolve({ blob: file, sevenSegCandidate: null });
       }
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
-      resolve(file);
+      resolve({ blob: file, sevenSegCandidate: null });
     };
     img.src = objectUrl;
   });
@@ -376,34 +541,74 @@ function extractMeterCandidates(rawText: string, meterType: "ELECTRIC" | "WATER"
 export async function scanMeterReadingFromImage(
   file: File,
   meterType: "ELECTRIC" | "WATER",
-  onProgress?: (pct: number, status: string) => void
+  onProgress?: (pct: number, status: string) => void,
+  cropRect?: MeterCropRect
 ): Promise<MeterScanResult> {
-  onProgress?.(10, "Đang xử lý độ nét mặt đồng hồ...");
-  const processed = await preprocessMeterImage(file);
-  const Tesseract = await import("tesseract.js");
+  onProgress?.(10, cropRect ? "Đang cắt & làm nét vùng số..." : "Đang xử lý độ nét mặt đồng hồ...");
+  const { blob: processed, sevenSegCandidate } = await preprocessMeterImage(file, cropRect);
 
-  onProgress?.(25, "Đang quét dãy số trên đồng hồ...");
+  // Thử Vision AI trên server nếu hệ thống có cấu hình GEMINI_API_KEY
+  if (typeof window !== "undefined") {
+    try {
+      onProgress?.(20, "Đang kiểm tra nhận diện thông minh...");
+      const fd = new FormData();
+      fd.append("file", processed instanceof File ? processed : new File([processed], file.name || "meter.png", { type: "image/png" }));
+      fd.append("meterType", meterType);
+      const aiRes = await fetch("/api/landlord/scan-meter", { method: "POST", body: fd });
+      if (aiRes.ok) {
+        const aiJson = await aiRes.json().catch(() => ({}));
+        if (aiJson.configured && typeof aiJson.reading === "number" && Number.isFinite(aiJson.reading)) {
+          onProgress?.(100, "Đã đọc chỉ số bằng AI Vision");
+          return {
+            reading: aiJson.reading,
+            rawText: String(aiJson.rawText || aiJson.reading),
+            candidates: Array.isArray(aiJson.candidates) && aiJson.candidates.length > 0 ? aiJson.candidates : [aiJson.reading],
+            usedVisionAi: true,
+          };
+        }
+      }
+    } catch {
+      // Fallback sang OCR cục bộ nếu không có mạng / chưa cấu hình AI
+    }
+  }
+
+  const Tesseract = await import("tesseract.js");
+  onProgress?.(35, "Đang quét dãy số trên đồng hồ...");
   let combinedText = "";
 
+  let worker: Awaited<ReturnType<typeof Tesseract.createWorker>> | null = null;
   try {
-    const resDigits = await Tesseract.recognize(processed, "eng", {
+    worker = await Tesseract.createWorker("eng", undefined, {
       logger: (m: { progress?: number }) => {
         if (typeof m.progress === "number") {
-          onProgress?.(Math.round(25 + m.progress * 65), "Đang đọc chỉ số đồng hồ...");
+          onProgress?.(Math.round(35 + m.progress * 50), "Đang đọc chỉ số đồng hồ...");
         }
       },
     });
+    await worker.setParameters({
+      tessedit_char_whitelist: "0123456789.",
+      tessedit_pageseg_mode: cropRect ? Tesseract.PSM.SINGLE_LINE : Tesseract.PSM.SPARSE_TEXT,
+    });
+    const resDigits = await worker.recognize(processed);
     combinedText = resDigits.data.text || "";
   } catch {
     // Fallback
+  } finally {
+    if (worker) {
+      await worker.terminate().catch(() => {});
+    }
   }
 
   let candidates = extractMeterCandidates(combinedText, meterType);
 
-  // Nếu ảnh qua xử lý tương phản chưa bắt được số, quét thêm bản ảnh màu gốc
-  if (candidates.length === 0) {
+  if (sevenSegCandidate !== null && meterType === "ELECTRIC") {
+    candidates = Array.from(new Set([sevenSegCandidate, ...candidates]));
+  }
+
+  // Nếu ảnh qua xử lý tương phản chưa bắt được số, quét thêm bản ảnh gốc
+  if (candidates.length === 0 && !cropRect) {
     try {
-      onProgress?.(85, "Đang quét tăng cường lần 2...");
+      onProgress?.(88, "Đang quét tăng cường lần 2...");
       const resRaw = await Tesseract.recognize(file, "eng");
       combinedText = `${combinedText}\n${resRaw.data.text || ""}`;
       candidates = extractMeterCandidates(combinedText, meterType);
