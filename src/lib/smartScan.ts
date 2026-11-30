@@ -347,10 +347,18 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
 
   if (boxes.length < 2 || boxes.length > 7) return null;
 
+  // Kiểm tra đồng đều chiều cao các chữ số (tránh nhận nhầm mã vạch hoặc nhiễu)
+  const heights = boxes.map((b) => b.bh).sort((a, b) => a - b);
+  const medH = heights[Math.floor(heights.length / 2)] || 0;
+  if (medH < 14) return null;
+  if (boxes.some((b) => Math.abs(b.bh - medH) > medH * 0.32)) return null;
+
   let out = "";
+  let narrowOnes = 0;
   for (const b of boxes) {
     if (b.bw / b.bh < 0.38) {
       out += "1";
+      narrowOnes++;
       continue;
     }
     const boxVals: number[] = [];
@@ -360,7 +368,7 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
     boxVals.sort((a, c) => a - c);
     const bDark = boxVals[Math.floor(boxVals.length * 0.15)] ?? darkP;
     const bLight = boxVals[Math.floor(boxVals.length * 0.85)] ?? lightP;
-    const localThr = bDark + (bLight - bDark) * 0.5;
+    const localThr = bDark + (bLight - bDark) * 0.52;
 
     const density = (rx0: number, rx1: number, ry0: number, ry1: number) => {
       const yStart = Math.max(b.y0, Math.floor(b.y0 + ry0 * b.bh));
@@ -382,14 +390,20 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
 
     const segDensities = [
       density(0.24, 0.76, 0.0, 0.18),
-      density(0.7, 1.0, 0.12, 0.45),
-      density(0.7, 1.0, 0.55, 0.88),
+      density(0.7, 1.0, 0.1, 0.46),
+      density(0.7, 1.0, 0.54, 0.9),
       density(0.24, 0.76, 0.82, 1.0),
-      density(0.0, 0.3, 0.55, 0.88),
-      density(0.0, 0.3, 0.12, 0.45),
+      density(0.0, 0.3, 0.54, 0.9),
+      density(0.0, 0.3, 0.1, 0.46),
       density(0.24, 0.76, 0.41, 0.59),
     ];
-    const segBits = segDensities.map((d) => (d >= 0.35 ? 1 : 0));
+    const maxS = Math.max(...segDensities);
+    const minS = Math.min(...segDensities);
+    // Nếu cả 7 thanh đều đậm (>= 0.35), đây chắc chắn là số 8
+    const segBits =
+      minS >= 0.35 && maxS >= 0.55
+        ? [1, 1, 1, 1, 1, 1, 1]
+        : segDensities.map((d) => (d >= Math.max(0.32, minS + (maxS - minS) * 0.28) ? 1 : 0));
 
     let bestDigit = "";
     let bestDist = 99;
@@ -404,6 +418,9 @@ function decode7SegFromGray(gray: Uint8Array, w: number, h: number): number | nu
     if (!bestDigit || bestDist > 2) return null;
     out += bestDigit;
   }
+
+  // Tránh nhận nhầm mã vạch toàn sọc dọc thành dãy số "1111..."
+  if (narrowOnes >= 3 && narrowOnes === boxes.length) return null;
 
   const parsed = Number(out);
   return Number.isFinite(parsed) ? parsed : null;
