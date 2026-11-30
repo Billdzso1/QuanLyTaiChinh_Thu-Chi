@@ -1,10 +1,17 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { AttachmentPreviewModal } from "@/components/AttachmentPreviewModal";
 import { buildUtilityBillHtml, printUtilityBillPdf, UtilityBillPrintData } from "@/lib/utilityBillPrint";
 import { scanMeterReadingFromImage } from "@/lib/smartScan";
+import {
+  calculateTieredCost,
+  DEFAULT_TIERED_PRICING,
+  type TierBreakdownLine,
+  type TieredPricingConfig,
+} from "@/lib/utilityTiers";
 import { formatVND } from "@/lib/finance";
 import { exportToExcel } from "@/lib/export";
 import {
@@ -30,6 +37,10 @@ import {
   Building2,
   Eye,
   Pencil,
+  Send,
+  Copy,
+  Layers,
+  Trash2,
 } from "lucide-react";
 
 interface RoomContractMini {
@@ -87,6 +98,11 @@ interface UtilityBill {
   totalAmount: number;
   isPaid: boolean;
   note?: string;
+  pricingMode?: "FIXED" | "TIERED";
+  elecCost?: number;
+  waterCost?: number;
+  elecBreakdown?: TierBreakdownLine[];
+  waterBreakdown?: TierBreakdownLine[];
   updatedAt?: string;
 }
 
@@ -138,6 +154,22 @@ export default function LandlordUtilitiesPage() {
   const [showWaterScanBoxes, setShowWaterScanBoxes] = useState(true);
   const [scanStates, setScanStates] = useState<Record<MeterSlotKey, SlotScanState>>(INITIAL_SCAN_STATE);
 
+  // Chế độ nhập: Từng phòng vs Cả dãy trọ + Bậc thang + Lọc thu tiền + PDF tùy chọn ảnh + Gửi phiếu thu
+  const [entryMode, setEntryMode] = useState<"SINGLE" | "BULK">("SINGLE");
+  const [pricingMode, setPricingMode] = useState<"FIXED" | "TIERED">("FIXED");
+  const [tieredPricing, setTieredPricing] = useState<TieredPricingConfig>(DEFAULT_TIERED_PRICING);
+  const [bulkPropertyId, setBulkPropertyId] = useState("");
+  const [bulkRows, setBulkRows] = useState<
+    Record<string, { oldElectric: string; newElectric: string; oldWater: string; newWater: string; serviceFee: string }>
+  >({});
+  const [savingBulk, setSavingBulk] = useState(false);
+  const [paymentFilter, setPaymentFilter] = useState<"ALL" | "UNPAID" | "OVERDUE" | "PAID">("ALL");
+  const [pdfIncludeElec, setPdfIncludeElec] = useState(true);
+  const [pdfIncludeWater, setPdfIncludeWater] = useState(true);
+  const [sendBillTarget, setSendBillTarget] = useState<UtilityBillPrintData | null>(null);
+  const [sendEmailInput, setSendEmailInput] = useState("");
+  const [sendingEmail, setSendingEmail] = useState(false);
+
   const [form, setForm] = useState({
     roomId: "",
     monthKey: "2026-11",
@@ -172,6 +204,7 @@ export default function LandlordUtilitiesPage() {
       const ext = await extRes.json();
       setUtilities(ext.utilities || []);
       setPropertyRates(ext.propertyRates || []);
+      if (ext.tieredPricing) setTieredPricing(ext.tieredPricing);
     }
     setLoading(false);
   }
@@ -206,11 +239,15 @@ export default function LandlordUtilitiesPage() {
         if (ld.rooms?.[0]?.id) {
           setHistoryRoomId((prev) => prev || ld.rooms[0].id);
         }
+        if (ld.rooms?.[0]?.propertyId) {
+          setBulkPropertyId((prev) => prev || ld.rooms[0].propertyId);
+        }
       }
       if (extRes.ok) {
         const ext = await extRes.json();
         setUtilities(ext.utilities || []);
         setPropertyRates(ext.propertyRates || []);
+        if (ext.tieredPricing) setTieredPricing(ext.tieredPricing);
       }
       setLoading(false);
     });
@@ -377,6 +414,7 @@ export default function LandlordUtilitiesPage() {
         body: JSON.stringify({
           type: "UTILITY",
           ...form,
+          pricingMode,
           roomLabel: `${room.propertyName} — ${room.roomNumber}`,
           propertyId: room.propertyId,
           propertyName: room.propertyName,
@@ -490,10 +528,107 @@ export default function LandlordUtilitiesPage() {
     return false;
   };
   const overdueBills = visibleBills.filter(isBillOverdue);
-  const previewElec = elecDiff * Number(form.electricRate || 0);
-  const previewWater = waterDiff * Number(form.waterRate || 0);
+
+  const elecTierCalc = calculateTieredCost(elecDiff, tieredPricing.electricTiers, "kWh");
+  const waterTierCalc = calculateTieredCost(waterDiff, tieredPricing.waterTiers, "m³");
+  const previewElec =
+    pricingMode === "TIERED" ? elecTierCalc.total : elecDiff * Number(form.electricRate || 0);
+  const previewWater =
+    pricingMode === "TIERED" ? waterTierCalc.total : waterDiff * Number(form.waterRate || 0);
   const previewService = Number(form.serviceFee || 0);
   const previewTotal = (selectedRoom?.price || 0) + previewElec + previewWater + previewService;
+
+  // So sánh tháng trước & cảnh báo tiêu thụ bất thường (>40%)
+  const prevMonthBill = utilities
+    .filter((u) => u.roomId === form.roomId && u.monthKey < form.monthKey)
+    .sort((a, b) => b.monthKey.localeCompare(a.monthKey))[0];
+  const prevElecDiff = prevMonthBill
+    ? Math.max(0, prevMonthBill.newElectric - prevMonthBill.oldElectric)
+    : 0;
+  const prevWaterDiff = prevMonthBill
+    ? Math.max(0, prevMonthBill.newWater - prevMonthBill.oldWater)
+    : 0;
+  const elecSpikePct =
+    prevElecDiff > 0 ? Math.round(((elecDiff - prevElecDiff) / prevElecDiff) * 100) : 0;
+  const waterSpikePct =
+    prevWaterDiff > 0 ? Math.round(((waterDiff - prevWaterDiff) / prevWaterDiff) * 100) : 0;
+  const hasUsageAnomaly = elecSpikePct > 40 || waterSpikePct > 40;
+
+  const bulkRoomsInProp = rooms.filter(
+    (r) => !bulkPropertyId || r.propertyId === bulkPropertyId
+  );
+
+  async function handleSaveBulk() {
+    if (bulkRoomsInProp.length === 0 || savingBulk) return;
+    setSavingBulk(true);
+    setSaveSuccessMsg("");
+    try {
+      const rate = propertyRates.find((p) => p.propertyId === bulkPropertyId);
+      const items = bulkRoomsInProp.map((r) => {
+        const row = bulkRows[r.id];
+        const prev = utilities
+          .filter((u) => u.roomId === r.id && u.monthKey < form.monthKey)
+          .sort((a, b) => b.monthKey.localeCompare(a.monthKey))[0];
+        const oldE = row ? Number(row.oldElectric || 0) : prev ? prev.newElectric : 0;
+        const newE = row ? Number(row.newElectric || 0) : oldE;
+        const oldW = row ? Number(row.oldWater || 0) : prev ? prev.newWater : 0;
+        const newW = row ? Number(row.newWater || 0) : oldW;
+        const svc = row ? Number(row.serviceFee || 0) : rate?.serviceFee ?? 150000;
+        return {
+          roomId: r.id,
+          monthKey: form.monthKey,
+          oldElectric: oldE,
+          newElectric: newE,
+          electricRate: rate?.electricRate ?? 3800,
+          oldWater: oldW,
+          newWater: newW,
+          waterRate: rate?.waterRate ?? 20000,
+          serviceFee: svc,
+          roomRent: r.price,
+        };
+      });
+
+      const res = await fetch("/api/landlord/extras", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "BULK_UTILITY",
+          monthKey: form.monthKey,
+          pricingMode,
+          items,
+        }),
+      });
+      if (res.ok) {
+        const d = await res.json();
+        setSaveSuccessMsg(
+          `Đã lưu & tạo hóa đơn hàng loạt cho ${d.count || items.length} phòng tháng ${form.monthKey}!`
+        );
+        await loadData();
+      }
+    } finally {
+      setSavingBulk(false);
+    }
+  }
+
+  async function handleDeleteUtility(u: UtilityBill) {
+    if (!confirm(`Xóa lịch sử điện nước kỳ ${u.monthKey} của phòng "${u.roomLabel}"?`)) return;
+    const res = await fetch("/api/landlord/extras", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "DELETE_UTILITY", id: u.id }),
+    });
+    if (res.ok) {
+      setSaveSuccessMsg(`Đã xóa hóa đơn kỳ ${u.monthKey} — ${u.roomLabel}.`);
+      await loadData();
+    }
+  }
+
+  const filteredByPaymentBills = visibleBills.filter((u) => {
+    if (paymentFilter === "PAID") return u.isPaid;
+    if (paymentFilter === "UNPAID") return !u.isPaid;
+    if (paymentFilter === "OVERDUE") return isBillOverdue(u);
+    return true;
+  });
 
   function renderMeterScanSlot(params: {
     slot: MeterSlotKey;
@@ -764,7 +899,65 @@ export default function LandlordUtilitiesPage() {
           </div>
         </div>
 
+        {/* Thanh chuyển chế độ Nhập Từng Phòng / Cả Dãy Trọ & Bảng giá Bậc thang */}
+        <div className="bg-white rounded-2xl border border-indigo-200 p-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setEntryMode("SINGLE")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer transition ${
+                entryMode === "SINGLE"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              1. Nhập từng phòng (Quét OCR)
+            </button>
+            <button
+              type="button"
+              onClick={() => setEntryMode("BULK")}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition ${
+                entryMode === "BULK"
+                  ? "bg-indigo-600 text-white shadow-sm"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" /> 2. Nhập nhanh cả dãy trọ
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex bg-slate-100 p-1 rounded-xl text-xs">
+              <button
+                type="button"
+                onClick={() => setPricingMode("FIXED")}
+                className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                  pricingMode === "FIXED" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600"
+                }`}
+              >
+                Đơn giá cố định
+              </button>
+              <button
+                type="button"
+                onClick={() => setPricingMode("TIERED")}
+                className={`px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
+                  pricingMode === "TIERED" ? "bg-amber-500 text-white shadow-2xs" : "text-slate-600"
+                }`}
+              >
+                Bảng giá bậc thang
+              </button>
+            </div>
+            <Link
+              href="/landlord/pricing"
+              className="px-3 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold"
+            >
+              Cài đặt bảng giá bậc thang →
+            </Link>
+          </div>
+        </div>
+
         {/* Split Interactive Console: Left Calculator & Dual Meter OCR + Right Live Invoice Preview */}
+        {entryMode === "SINGLE" ? (
         <form onSubmit={handleSaveUtility} className="grid grid-cols-1 xl:grid-cols-3 gap-6">
           <div className="xl:col-span-2 bg-white rounded-3xl border border-slate-200 p-6 shadow-sm space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
@@ -1140,6 +1333,28 @@ export default function LandlordUtilitiesPage() {
                 </div>
               </div>
 
+              {prevMonthBill && (
+                <div
+                  className={`rounded-xl p-2.5 text-[11px] border ${
+                    hasUsageAnomaly
+                      ? "bg-rose-500/20 border-rose-400/50 text-rose-200"
+                      : "bg-white/10 border-white/15 text-sky-100"
+                  }`}
+                >
+                  <div className="font-bold">
+                    {hasUsageAnomaly ? "⚠️ Cảnh báo tiêu thụ tăng đột biến!" : `So với tháng ${prevMonthBill.monthKey}:`}
+                  </div>
+                  <div>
+                    • Điện: {elecDiff - prevElecDiff >= 0 ? `+${elecDiff - prevElecDiff}` : elecDiff - prevElecDiff} kWh (
+                    {elecSpikePct >= 0 ? `+${elecSpikePct}` : elecSpikePct}%)
+                  </div>
+                  <div>
+                    • Nước: {waterDiff - prevWaterDiff >= 0 ? `+${waterDiff - prevWaterDiff}` : waterDiff - prevWaterDiff} m³ (
+                    {waterSpikePct >= 0 ? `+${waterSpikePct}` : waterSpikePct}%)
+                  </div>
+                </div>
+              )}
+
               {/* Preview thu nhỏ ảnh đồng hồ sẽ in vào Hóa đơn */}
               {(form.oldElectricImg || form.newElectricImg || form.oldWaterImg || form.newWaterImg) && (
                 <div className="pt-2 border-t border-white/10 space-y-2">
@@ -1231,6 +1446,175 @@ export default function LandlordUtilitiesPage() {
             </div>
           </div>
         </form>
+        ) : (
+          <div className="bg-white rounded-3xl border border-indigo-200 p-5 shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-base font-extrabold text-slate-900">
+                  Nhập nhanh chỉ số Điện – Nước cho cả dãy trọ
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Chọn Khu nhà &amp; Tháng, nhập liên tiếp chỉ số mới của từng phòng rồi bấm Lưu hàng loạt.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={bulkPropertyId}
+                  onChange={(e) => setBulkPropertyId(e.target.value)}
+                  className="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white font-semibold"
+                >
+                  {propertiesInDistrict.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name} ({p.district})
+                    </option>
+                  ))}
+                </select>
+                <input
+                  type="month"
+                  value={form.monthKey}
+                  onChange={(e) => setForm((f) => ({ ...f, monthKey: e.target.value }))}
+                  className="border border-slate-300 rounded-xl px-3 py-2 text-xs bg-white font-semibold"
+                />
+                <button
+                  type="button"
+                  onClick={handleSaveBulk}
+                  disabled={savingBulk || bulkRoomsInProp.length === 0}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {savingBulk ? "Đang lưu..." : `Lưu & Tạo hóa đơn (${bulkRoomsInProp.length} phòng)`}
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase">
+                  <tr>
+                    <th className="px-3 py-2.5 text-left">Phòng</th>
+                    <th className="px-3 py-2.5 text-right">Tiền phòng</th>
+                    <th className="px-3 py-2.5 text-center">Điện Cũ → Mới</th>
+                    <th className="px-3 py-2.5 text-center">Nước Cũ → Mới</th>
+                    <th className="px-3 py-2.5 text-center">Phí DV</th>
+                    <th className="px-3 py-2.5 text-right">Tạm tính</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {bulkRoomsInProp.map((r) => {
+                    const prev = utilities
+                      .filter((u) => u.roomId === r.id && u.monthKey < form.monthKey)
+                      .sort((a, b) => b.monthKey.localeCompare(a.monthKey))[0];
+                    const rate = propertyRates.find((p) => p.propertyId === r.propertyId);
+                    const row = bulkRows[r.id] || {
+                      oldElectric: String(prev ? prev.newElectric : 0),
+                      newElectric: String(prev ? prev.newElectric : 0),
+                      oldWater: String(prev ? prev.newWater : 0),
+                      newWater: String(prev ? prev.newWater : 0),
+                      serviceFee: String(rate?.serviceFee ?? 150000),
+                    };
+                    const eDiff = Math.max(0, Number(row.newElectric || 0) - Number(row.oldElectric || 0));
+                    const wDiff = Math.max(0, Number(row.newWater || 0) - Number(row.oldWater || 0));
+                    const eCost =
+                      pricingMode === "TIERED"
+                        ? calculateTieredCost(eDiff, tieredPricing.electricTiers, "kWh").total
+                        : eDiff * (rate?.electricRate ?? 3800);
+                    const wCost =
+                      pricingMode === "TIERED"
+                        ? calculateTieredCost(wDiff, tieredPricing.waterTiers, "m³").total
+                        : wDiff * (rate?.waterRate ?? 20000);
+                    const rowTotal = r.price + eCost + wCost + Number(row.serviceFee || 0);
+
+                    return (
+                      <tr key={r.id} className="hover:bg-slate-50">
+                        <td className="px-3 py-2.5 font-bold text-slate-900">
+                          {r.roomNumber}
+                          <div className="text-[10px] font-normal text-slate-500">
+                            {r.contracts?.[0]?.customer?.fullName || "Chưa có khách"}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-semibold">{formatVND(r.price)}</td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center justify-center gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              value={row.oldElectric}
+                              onChange={(e) =>
+                                setBulkRows((prevMap) => ({
+                                  ...prevMap,
+                                  [r.id]: { ...row, oldElectric: e.target.value },
+                                }))
+                              }
+                              className="w-16 px-2 py-1 border border-slate-300 rounded-lg text-center"
+                            />
+                            <span>→</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={row.newElectric}
+                              onChange={(e) =>
+                                setBulkRows((prevMap) => ({
+                                  ...prevMap,
+                                  [r.id]: { ...row, newElectric: e.target.value },
+                                }))
+                              }
+                              className="w-16 px-2 py-1 border border-amber-400 rounded-lg text-center font-bold bg-amber-50/40"
+                            />
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex items-center justify-center gap-1">
+                            <input
+                              type="number"
+                              min={0}
+                              value={row.oldWater}
+                              onChange={(e) =>
+                                setBulkRows((prevMap) => ({
+                                  ...prevMap,
+                                  [r.id]: { ...row, oldWater: e.target.value },
+                                }))
+                              }
+                              className="w-16 px-2 py-1 border border-slate-300 rounded-lg text-center"
+                            />
+                            <span>→</span>
+                            <input
+                              type="number"
+                              min={0}
+                              value={row.newWater}
+                              onChange={(e) =>
+                                setBulkRows((prevMap) => ({
+                                  ...prevMap,
+                                  [r.id]: { ...row, newWater: e.target.value },
+                                }))
+                              }
+                              className="w-16 px-2 py-1 border border-sky-400 rounded-lg text-center font-bold bg-sky-50/40"
+                            />
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-center">
+                          <input
+                            type="number"
+                            min={0}
+                            value={row.serviceFee}
+                            onChange={(e) =>
+                              setBulkRows((prevMap) => ({
+                                ...prevMap,
+                                [r.id]: { ...row, serviceFee: e.target.value },
+                              }))
+                            }
+                            className="w-24 px-2 py-1 border border-slate-300 rounded-lg text-right"
+                          />
+                        </td>
+                        <td className="px-3 py-2.5 text-right font-extrabold text-indigo-700">
+                          {formatVND(rowTotal)}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
         {/* KHUNG LỊCH SỬ TIỀN ĐIỆN – NƯỚC CỦA TỪNG PHÒNG + THÔNG TIN PHÒNG & CHỦ TRỌ */}
         <div id="room-utility-history" className="bg-white rounded-3xl border border-indigo-200/90 shadow-sm overflow-hidden">
@@ -1399,12 +1783,20 @@ export default function LandlordUtilitiesPage() {
                             <button
                               type="button"
                               onClick={() => {
+                                setEntryMode("SINGLE");
                                 applyRoomSelection(item.roomId, item.monthKey);
                                 window.scrollTo({ top: 260, behavior: "smooth" });
                               }}
                               className="px-2.5 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-[11px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer"
                             >
                               <Pencil className="w-3 h-3" /> Chỉnh sửa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteUtility(item)}
+                              className="px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-bold text-rose-700 inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" /> Xóa
                             </button>
                             <button
                               type="button"
@@ -1450,6 +1842,29 @@ export default function LandlordUtilitiesPage() {
                   className="w-14 border border-slate-300 rounded-lg px-2 py-1 text-center font-bold"
                 />
               </label>
+              <div className="inline-flex bg-slate-100 p-1 rounded-xl text-[11px] font-semibold">
+                {(
+                  [
+                    { k: "ALL", lbl: "Tất cả" },
+                    { k: "UNPAID", lbl: "Chưa thu" },
+                    { k: "OVERDUE", lbl: "Quá hạn" },
+                    { k: "PAID", lbl: "Đã thu" },
+                  ] as const
+                ).map((pf) => (
+                  <button
+                    key={pf.k}
+                    type="button"
+                    onClick={() => setPaymentFilter(pf.k)}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${
+                      paymentFilter === pf.k
+                        ? "bg-indigo-600 text-white"
+                        : "text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    {pf.lbl}
+                  </button>
+                ))}
+              </div>
               <select
                 value={filterMonth}
                 onChange={(e) => setFilterMonth(e.target.value)}
@@ -1485,14 +1900,14 @@ export default function LandlordUtilitiesPage() {
                     Đang tải dữ liệu...
                   </td>
                 </tr>
-              ) : visibleBills.length === 0 ? (
+              ) : filteredByPaymentBills.length === 0 ? (
                 <tr>
                   <td colSpan={9} className="px-5 py-12 text-center text-slate-500">
-                    Chưa có phiếu điện nước nào. Hãy chọn Quận → Khu nhà → Phòng ở trên để quét đồng hồ &amp; chốt chỉ số tháng.
+                    Chưa có phiếu điện nước phù hợp bộ lọc.
                   </td>
                 </tr>
               ) : (
-                visibleBills.map((u) => {
+                filteredByPaymentBills.map((u) => {
                   const overdue = isBillOverdue(u);
                   const enriched = enrichBillWithRoomInfo(u);
                   const photoCount = [
@@ -1582,6 +1997,34 @@ export default function LandlordUtilitiesPage() {
                         </button>
                         <button
                           type="button"
+                          onClick={() => {
+                            setSendBillTarget(enriched);
+                            setSendEmailInput("");
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Send className="w-3 h-3" /> Gửi phiếu
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEntryMode("SINGLE");
+                            applyRoomSelection(u.roomId, u.monthKey);
+                            window.scrollTo({ top: 260, behavior: "smooth" });
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" /> Sửa
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteUtility(u)}
+                          className="px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" /> Xóa
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setPreviewBill(enriched)}
                           className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white shadow-sm shadow-indigo-500/20 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
@@ -1596,21 +2039,43 @@ export default function LandlordUtilitiesPage() {
           </table>
         </div>
 
-        {/* Modal Xem trước & In Hóa đơn Điện Nước PDF (kèm Thông tin Chủ trọ, Ảnh đồng hồ & VietQR) */}
-        {previewBill && (
+        {/* Modal Xem trước & In Hóa đơn Điện Nước PDF (kèm tùy chọn Ảnh đồng hồ Điện / Nước & VietQR) */}
+        {previewBill && (() => {
+          const billWithPhotoOptions: UtilityBillPrintData = {
+            ...previewBill,
+            includeElectricPhotos: pdfIncludeElec,
+            includeWaterPhotos: pdfIncludeWater,
+          };
+          return (
           <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
             <div className="bg-white rounded-3xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden shadow-2xl border border-indigo-200">
-              <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-slate-900 via-indigo-950 to-sky-950 text-white">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-slate-900 via-indigo-950 to-sky-950 text-white">
                 <div className="font-bold text-sm">
                   Hóa đơn Điện – Nước tháng {previewBill.monthKey} — {previewBill.roomLabel}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pdfIncludeElec}
+                      onChange={(e) => setPdfIncludeElec(e.target.checked)}
+                    />
+                    Ảnh đồng hồ Điện
+                  </label>
+                  <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 text-[11px] font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={pdfIncludeWater}
+                      onChange={(e) => setPdfIncludeWater(e.target.checked)}
+                    />
+                    Ảnh đồng hồ Nước
+                  </label>
                   <button
                     type="button"
-                    onClick={() => printUtilityBillPdf(previewBill)}
+                    onClick={() => printUtilityBillPdf(billWithPhotoOptions)}
                     className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-cyan-400 via-sky-500 to-indigo-600 text-white shadow-sm text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                   >
-                    <Printer className="w-3.5 h-3.5" /> In / Tải PDF gửi Zalo khách
+                    <Printer className="w-3.5 h-3.5" /> In / Xuất PDF
                   </button>
                   <button
                     type="button"
@@ -1624,13 +2089,136 @@ export default function LandlordUtilitiesPage() {
               <div className="p-4 overflow-y-auto bg-slate-100">
                 <iframe
                   title="Hóa đơn tiền phòng và điện nước PDF"
-                  srcDoc={buildUtilityBillHtml(previewBill)}
+                  srcDoc={buildUtilityBillHtml(billWithPhotoOptions)}
                   className="w-full h-[68vh] bg-white rounded-xl shadow border border-slate-300"
                 />
               </div>
             </div>
           </div>
-        )}
+          );
+        })()}
+
+        {/* Modal Gửi Phiếu Thu 1 Chạm kèm VietQR động */}
+        {sendBillTarget && (() => {
+          const addInfo = `TIEN PHONG ${sendBillTarget.monthKey} ${sendBillTarget.roomLabel}`.slice(0, 50);
+          const qrUrl = `https://img.vietqr.io/image/${bankInfo.bankCode || "MB"}-${
+            bankInfo.accountNo || "0984843052"
+          }-compact2.png?amount=${Math.max(
+            0,
+            Math.round(sendBillTarget.totalAmount)
+          )}&addInfo=${encodeURIComponent(addInfo)}&accountName=${encodeURIComponent(
+            bankInfo.accountName || "CHU TRO NDAHOME"
+          )}`;
+          const eDiff = Math.max(0, sendBillTarget.newElectric - sendBillTarget.oldElectric);
+          const wDiff = Math.max(0, sendBillTarget.newWater - sendBillTarget.oldWater);
+          const msgText =
+            `[THÔNG BÁO TIỀN PHÒNG THÁNG ${sendBillTarget.monthKey}]\n` +
+            `Phòng: ${sendBillTarget.roomLabel}\n` +
+            `Khách thuê: ${sendBillTarget.tenantName || "Quý khách"}\n` +
+            `• Tiền phòng: ${formatVND(sendBillTarget.roomRent)}\n` +
+            `• Điện (${sendBillTarget.oldElectric} → ${sendBillTarget.newElectric}: ${eDiff} kWh)\n` +
+            `• Nước (${sendBillTarget.oldWater} → ${sendBillTarget.newWater}: ${wDiff} m³)\n` +
+            `• Phí DV: ${formatVND(sendBillTarget.serviceFee)}\n` +
+            `=> TỔNG THANH TOÁN: ${formatVND(sendBillTarget.totalAmount)}\n` +
+            `Chuyển khoản: ${bankInfo.bankCode} - ${bankInfo.accountNo} (${bankInfo.accountName})\n` +
+            `Nội dung CK: ${addInfo}`;
+
+          return (
+            <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-md w-full p-5 space-y-4 shadow-2xl border border-emerald-200">
+                <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                  <div className="font-bold text-sm text-slate-900">
+                    Gửi phiếu thu — {sendBillTarget.roomLabel}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSendBillTarget(null)}
+                    className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-4 bg-sky-50 border border-sky-200 rounded-2xl p-3">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={qrUrl} alt="VietQR" className="w-28 h-28 rounded-xl bg-white p-1 border border-sky-200 object-contain" />
+                  <div className="text-xs space-y-1">
+                    <div className="font-bold text-sky-900">VietQR động đúng từng đồng</div>
+                    <div className="text-emerald-700 font-extrabold text-sm">
+                      {formatVND(sendBillTarget.totalAmount)}
+                    </div>
+                    <div className="text-[11px] text-slate-600">CK: {addInfo}</div>
+                  </div>
+                </div>
+
+                <pre className="whitespace-pre-wrap bg-slate-50 border border-slate-200 rounded-xl p-3 text-[11px] text-slate-700 font-sans">
+                  {msgText}
+                </pre>
+
+                <div className="flex gap-2">
+                  <input
+                    type="email"
+                    value={sendEmailInput}
+                    onChange={(e) => setSendEmailInput(e.target.value)}
+                    placeholder="Nhập Email khách (nếu muốn gửi mail)..."
+                    className="flex-1 border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                  />
+                  <button
+                    type="button"
+                    disabled={!sendEmailInput.trim() || sendingEmail}
+                    onClick={async () => {
+                      setSendingEmail(true);
+                      try {
+                        const r = await fetch("/api/landlord/extras", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            type: "SEND_BILL_EMAIL",
+                            email: sendEmailInput.trim(),
+                            subject: `[NDAHOME] Phiếu thu tháng ${sendBillTarget.monthKey} — ${sendBillTarget.roomLabel}`,
+                            message: msgText,
+                            qrUrl,
+                          }),
+                        });
+                        const d = await r.json();
+                        setSaveSuccessMsg(
+                          d.emailSent
+                            ? `Đã gửi Email phiếu thu tới ${sendEmailInput.trim()}!`
+                            : "Đã xử lý (chưa cấu hình SMTP hoặc email lỗi — hãy dùng Copy gửi Zalo)."
+                        );
+                      } finally {
+                        setSendingEmail(false);
+                      }
+                    }}
+                    className="px-3 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                  >
+                    {sendingEmail ? "Đang gửi..." : "Gửi Email"}
+                  </button>
+                </div>
+
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(msgText);
+                      setSaveSuccessMsg("Đã copy nội dung phiếu thu để gửi Zalo/SMS!");
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Copy gửi Zalo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSendBillTarget(null)}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-medium cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         <AttachmentPreviewModal
           url={zoomImageUrl}

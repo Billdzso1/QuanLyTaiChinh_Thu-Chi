@@ -1,4 +1,5 @@
 import { formatVND } from "@/lib/finance";
+import type { TierBreakdownLine } from "@/lib/utilityTiers";
 
 export interface UtilityBillPrintData {
   monthKey: string;
@@ -28,6 +29,13 @@ export interface UtilityBillPrintData {
   totalAmount: number;
   isPaid: boolean;
   note?: string;
+  pricingMode?: "FIXED" | "TIERED";
+  elecCost?: number;
+  waterCost?: number;
+  elecBreakdown?: TierBreakdownLine[];
+  waterBreakdown?: TierBreakdownLine[];
+  includeElectricPhotos?: boolean;
+  includeWaterPhotos?: boolean;
   bankCode?: string;
   accountNo?: string;
   accountName?: string;
@@ -54,9 +62,9 @@ function resolveImgSrc(url?: string | null): string {
 
 export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
   const elecDiff = Math.max(0, data.newElectric - data.oldElectric);
-  const elecCost = elecDiff * data.electricRate;
+  const elecCost = data.elecCost !== undefined ? data.elecCost : elecDiff * data.electricRate;
   const waterDiff = Math.max(0, data.newWater - data.oldWater);
-  const waterCost = waterDiff * data.waterRate;
+  const waterCost = data.waterCost !== undefined ? data.waterCost : waterDiff * data.waterRate;
 
   const bankCode = data.bankCode || "MB";
   const accountNo = data.accountNo || "0984843052";
@@ -72,8 +80,10 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
   const oldWaterSrc = resolveImgSrc(data.oldWaterImg);
   const newWaterSrc = resolveImgSrc(data.newWaterImg);
 
-  const hasElecPhotos = Boolean(oldElecSrc || newElecSrc);
-  const hasWaterPhotos = Boolean(oldWaterSrc || newWaterSrc);
+  const showElec = data.includeElectricPhotos !== false;
+  const showWater = data.includeWaterPhotos !== false;
+  const hasElecPhotos = showElec && Boolean(oldElecSrc || newElecSrc);
+  const hasWaterPhotos = showWater && Boolean(oldWaterSrc || newWaterSrc);
 
   const addressLine = [data.address, data.district].filter(Boolean).join(", ");
   const roomSpecLine = [
@@ -160,12 +170,36 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
         </tr>
         <tr>
           <td>2. Tiền điện sinh hoạt</td>
-          <td>Chỉ số cũ: <strong>${data.oldElectric}</strong> → Chỉ số mới: <strong>${data.newElectric}</strong> (${elecDiff} kWh × ${formatVND(data.electricRate)}/kWh)</td>
+          <td>
+            Chỉ số cũ: <strong>${data.oldElectric}</strong> → Chỉ số mới: <strong>${data.newElectric}</strong> (${elecDiff} kWh${
+              data.pricingMode === "TIERED" ? " • Bậc thang" : ` × ${formatVND(data.electricRate)}/kWh`
+            })
+            ${
+              data.pricingMode === "TIERED" && data.elecBreakdown && data.elecBreakdown.length > 0
+                ? `<div style="font-size:11px; color:#475569; margin-top:4px;">${data.elecBreakdown
+                    .filter((b) => b.units > 0)
+                    .map((b) => `Bậc ${b.tier} (${b.units} kWh × ${formatVND(b.unitPrice)}) = ${formatVND(b.amount)}`)
+                    .join(" | ")}</div>`
+                : ""
+            }
+          </td>
           <td class="right">${formatVND(elecCost)}</td>
         </tr>
         <tr>
           <td>3. Tiền nước sinh hoạt</td>
-          <td>Chỉ số cũ: <strong>${data.oldWater}</strong> → Chỉ số mới: <strong>${data.newWater}</strong> (${waterDiff} m³ × ${formatVND(data.waterRate)}/m³)</td>
+          <td>
+            Chỉ số cũ: <strong>${data.oldWater}</strong> → Chỉ số mới: <strong>${data.newWater}</strong> (${waterDiff} m³${
+              data.pricingMode === "TIERED" ? " • Bậc thang" : ` × ${formatVND(data.waterRate)}/m³`
+            })
+            ${
+              data.pricingMode === "TIERED" && data.waterBreakdown && data.waterBreakdown.length > 0
+                ? `<div style="font-size:11px; color:#475569; margin-top:4px;">${data.waterBreakdown
+                    .filter((b) => b.units > 0)
+                    .map((b) => `Bậc ${b.tier} (${b.units} m³ × ${formatVND(b.unitPrice)}) = ${formatVND(b.amount)}`)
+                    .join(" | ")}</div>`
+                : ""
+            }
+          </td>
           <td class="right">${formatVND(waterCost)}</td>
         </tr>
         <tr>

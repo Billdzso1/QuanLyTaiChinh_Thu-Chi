@@ -58,6 +58,7 @@ import {
   LogOut,
   RefreshCw,
   BarChart3,
+  QrCode,
 } from "lucide-react";
 
 const ROOM_TYPE_LABELS: Record<string, string> = {
@@ -117,6 +118,7 @@ interface RoomItem {
   amenities?: string | null;
   imageUrl?: string | null;
   status: string;
+  tenantQrToken?: string | null;
   contracts: ContractItem[];
 }
 
@@ -174,7 +176,18 @@ export default function LandlordPortalPage() {
     { roomId: string; roomLabel: string; expectedVacateDate: string; note?: string; reportedAt: string }[]
   >([]);
   const [utilities, setUtilities] = useState<
-    { roomId: string; totalAmount: number; isPaid: boolean }[]
+    {
+      id: string;
+      roomId: string;
+      roomLabel: string;
+      monthKey: string;
+      oldElectric: number;
+      newElectric: number;
+      oldWater: number;
+      newWater: number;
+      totalAmount: number;
+      isPaid: boolean;
+    }[]
   >([]);
   const [operatingExpenses, setOperatingExpenses] = useState<
     { propertyId: string; amount: number }[]
@@ -202,6 +215,7 @@ export default function LandlordPortalPage() {
   const [uploadingImg, setUploadingImg] = useState(false);
   const [selectedContract, setSelectedContract] = useState<ContractItem | null>(null);
   const [receiptModalData, setReceiptModalData] = useState<DepositReceiptData | null>(null);
+  const [qrRoom, setQrRoom] = useState<RoomItem | null>(null);
   const [roomForm, setRoomForm] = useState({
     propertyId: "",
     roomNumber: "",
@@ -866,6 +880,16 @@ export default function LandlordPortalPage() {
                         </div>
 
                         <div className="pt-3 border-t border-neutral-100 flex flex-wrap items-center justify-end gap-1.5">
+                          {r.status === "RENTED" && r.tenantQrToken && (
+                            <button
+                              type="button"
+                              onClick={() => setQrRoom(r)}
+                              className="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition"
+                              title="Mở mã QR bảo mật riêng cho khách thuê phòng này"
+                            >
+                              <QrCode className="w-3 h-3" /> QR Khách thuê
+                            </button>
+                          )}
                           {r.status === "RENTED" && (() => {
                             const vac = vacatingNotices.find((vn) => vn.roomId === r.id);
                             return vac ? (
@@ -1209,6 +1233,71 @@ export default function LandlordPortalPage() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+
+                {/* Tỷ lệ lấp đầy từng Khu nhà & Top phòng tiêu thụ Điện/Nước cao nhất */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  <div className="bg-white rounded-3xl border border-indigo-200 p-5 shadow-sm space-y-3">
+                    <h4 className="font-bold text-sm text-neutral-900">
+                      Tỷ lệ lấp đầy phòng từng Khu nhà (%)
+                    </h4>
+                    <div className="space-y-2.5">
+                      {data.properties.map((p) => {
+                        const totalR = p.rooms.length;
+                        const rentedR = p.rooms.filter((r) => r.status === "RENTED").length;
+                        const pct = totalR > 0 ? Math.round((rentedR / totalR) * 100) : 0;
+                        return (
+                          <div key={p.id} className="space-y-1">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-semibold text-slate-800">
+                                {p.name} ({rentedR}/{totalR} phòng)
+                              </span>
+                              <span className="font-bold text-indigo-700">{pct}%</span>
+                            </div>
+                            <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-gradient-to-r from-indigo-500 to-cyan-500 rounded-full"
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="bg-white rounded-3xl border border-amber-200 p-5 shadow-sm space-y-3">
+                    <h4 className="font-bold text-sm text-neutral-900">
+                      Top phòng tiêu thụ Điện / Nước nhiều nhất
+                    </h4>
+                    <div className="space-y-2">
+                      {[...utilities]
+                        .sort(
+                          (a, b) =>
+                            b.newElectric - b.oldElectric - (a.newElectric - a.oldElectric)
+                        )
+                        .slice(0, 5)
+                        .map((u, idx) => (
+                          <div
+                            key={u.id}
+                            className="flex items-center justify-between text-xs bg-amber-50/50 border border-amber-200/70 rounded-xl px-3 py-2"
+                          >
+                            <span className="font-semibold text-slate-800">
+                              #{idx + 1} {u.roomLabel} ({u.monthKey})
+                            </span>
+                            <span className="font-bold text-amber-700">
+                              ⚡ {Math.max(0, u.newElectric - u.oldElectric)} kWh • 💧{" "}
+                              {Math.max(0, u.newWater - u.oldWater)} m³
+                            </span>
+                          </div>
+                        ))}
+                      {utilities.length === 0 && (
+                        <div className="text-xs text-slate-400 italic">
+                          Chưa có dữ liệu hóa đơn điện nước.
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </div>
             );
@@ -1847,6 +1936,64 @@ export default function LandlordPortalPage() {
             onSaved={loadData}
           />
         )}
+
+        {/* Modal Mã QR Cổng Khách thuê cho từng phòng (Chỉ kích hoạt khi phòng Đã thuê) */}
+        {qrRoom && qrRoom.tenantQrToken && (() => {
+          const tenantPath = `/tenant/${qrRoom.id}?token=${encodeURIComponent(qrRoom.tenantQrToken)}`;
+          const tenantUrl =
+            typeof window !== "undefined"
+              ? `${window.location.origin}${tenantPath}`
+              : tenantPath;
+          const qrImg = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
+            tenantUrl
+          )}`;
+          return (
+            <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+              <div className="bg-white rounded-3xl max-w-sm w-full p-5 space-y-4 text-center shadow-2xl">
+                <div className="flex items-center justify-between border-b border-neutral-100 pb-2.5">
+                  <div className="text-sm font-extrabold text-neutral-900">
+                    QR Bảo Mật — Phòng {qrRoom.roomNumber}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setQrRoom(null)}
+                    className="text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <div className="text-xs text-neutral-600 bg-emerald-50 border border-emerald-200 rounded-xl p-2.5">
+                  🔒 Bảo mật 100%: Chỉ <strong>Chủ trọ</strong> và đúng <strong>Số điện thoại khách thuê đã đăng ký hợp đồng phòng {qrRoom.roomNumber}</strong> mới quét và xem được thông tin.
+                </div>
+                <div className="flex justify-center">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={qrImg}
+                    alt="QR Cổng khách thuê"
+                    className="w-48 h-48 rounded-2xl border border-indigo-200 p-2 bg-white shadow-sm"
+                  />
+                </div>
+                <div className="flex justify-center gap-2">
+                  <a
+                    href={tenantPath}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold inline-flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" /> Mở trang khách
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setQrRoom(null)}
+                    className="px-3.5 py-2 rounded-xl bg-neutral-900 text-white text-xs font-medium cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </AppShell>
   );

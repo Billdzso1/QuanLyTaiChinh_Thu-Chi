@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { requirePermission } from "@/lib/permissionsServer";
+import { signTenantQrToken } from "@/lib/tenantQr";
 
 function normalizeText(s?: string | null): string {
   return String(s || "").trim().toLowerCase();
@@ -54,14 +55,22 @@ export async function GET() {
   const properties = allProperties;
 
   const rooms = properties.flatMap((p) =>
-    p.rooms.map((r) => ({
-      ...r,
-      propertyName: p.name,
-      district: p.district,
-      address: p.address,
-      landlordName: p.landlordName,
-      landlordPhone: p.landlordPhone,
-    }))
+    p.rooms.map((r) => {
+      const activeContract = r.contracts.find((c) => c.status === "ACTIVE");
+      const tenantQrToken =
+        r.status === "RENTED" && activeContract
+          ? signTenantQrToken(r.id, activeContract.id)
+          : null;
+      return {
+        ...r,
+        propertyName: p.name,
+        district: p.district,
+        address: p.address,
+        landlordName: p.landlordName,
+        landlordPhone: p.landlordPhone,
+        tenantQrToken,
+      };
+    })
   );
 
   const contracts = rooms.flatMap((r) =>

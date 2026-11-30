@@ -122,6 +122,18 @@ export default function LandlordOperationsPage() {
   });
   const [supportSentMsg, setSupportSentMsg] = useState("");
 
+  // Quyết toán Trả phòng
+  const [settleForm, setSettleForm] = useState({
+    roomLabel: "",
+    depositAmount: "5000000",
+    elecUsedCost: "0",
+    waterUsedCost: "0",
+    repairCost: "0",
+    otherDeduction: "0",
+  });
+  const [settleCopied, setSettleCopied] = useState(false);
+  const [nowMs, setNowMs] = useState(0);
+
   async function loadAll() {
     setLoading(true);
     const [ldRes, extRes] = await Promise.all([fetch("/api/landlord"), fetch("/api/landlord/extras")]);
@@ -161,6 +173,7 @@ export default function LandlordOperationsPage() {
   }
 
   useEffect(() => {
+    setNowMs(Date.now());
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search);
       const t = sp.get("tab")?.toUpperCase();
@@ -683,6 +696,174 @@ export default function LandlordOperationsPage() {
             </button>
           </form>
         )}
+
+        {/* Nhắc Hợp đồng sắp hết hạn (<= 30 ngày) & Công cụ Quyết toán Trả phòng */}
+        {(() => {
+          const expiringContracts = nowMs
+            ? tenants.filter((t) => {
+                if (!t.endDate) return false;
+                const diffDays = (new Date(t.endDate).getTime() - nowMs) / (1000 * 60 * 60 * 24);
+                return diffDays >= 0 && diffDays <= 30;
+              })
+            : [];
+          const dep = Number(settleForm.depositAmount || 0);
+          const totalDeduct =
+            Number(settleForm.elecUsedCost || 0) +
+            Number(settleForm.waterUsedCost || 0) +
+            Number(settleForm.repairCost || 0) +
+            Number(settleForm.otherDeduction || 0);
+          const refundAmount = dep - totalDeduct;
+
+          return (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2">
+              {/* Cảnh báo Hợp đồng sắp hết hạn */}
+              <div className="bg-white rounded-3xl border border-amber-200 p-5 shadow-sm space-y-3">
+                <div className="font-extrabold text-sm text-neutral-900 flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-amber-600" />
+                  Hợp đồng sắp hết hạn trong 30 ngày ({expiringContracts.length})
+                </div>
+                {expiringContracts.length === 0 ? (
+                  <div className="text-xs text-neutral-500 bg-slate-50 rounded-2xl p-4 border border-slate-200">
+                    ✓ Không có hợp đồng nào sắp hết hạn trong 30 ngày tới.
+                  </div>
+                ) : (
+                  <div className="space-y-2">
+                    {expiringContracts.map((t) => (
+                      <div
+                        key={t.contractId}
+                        className="flex items-center justify-between text-xs bg-amber-50/60 border border-amber-200 rounded-xl px-3 py-2.5"
+                      >
+                        <div>
+                          <div className="font-bold text-neutral-900">
+                            {t.roomLabel} — {t.customerName}
+                          </div>
+                          <div className="text-neutral-600">
+                            Mã HĐ: {t.contractCode} • SĐT: {t.customerPhone}
+                          </div>
+                        </div>
+                        <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 font-bold">
+                          Hết hạn: {formatDate(t.endDate!)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Công cụ Quyết toán Trả phòng */}
+              <div className="bg-white rounded-3xl border border-indigo-200 p-5 shadow-sm space-y-3 text-xs">
+                <div className="font-extrabold text-sm text-neutral-900 flex items-center gap-2">
+                  <Wallet className="w-4 h-4 text-indigo-600" /> Quyết toán Trả phòng &amp; Hoàn cọc
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block font-semibold text-neutral-600 mb-1">Phòng trả</label>
+                    <select
+                      value={settleForm.roomLabel}
+                      onChange={(e) => setSettleForm({ ...settleForm, roomLabel: e.target.value })}
+                      className="w-full border border-neutral-300 rounded-xl px-2.5 py-2 bg-white"
+                    >
+                      <option value="">-- Chọn phòng --</option>
+                      {rooms.map((r) => (
+                        <option key={r.id} value={`${r.propertyName} — ${r.roomNumber}`}>
+                          {r.propertyName} — {r.roomNumber}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-neutral-600 mb-1">Tiền cọc đã thu</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={settleForm.depositAmount}
+                      onChange={(e) => setSettleForm({ ...settleForm, depositAmount: e.target.value })}
+                      className="w-full border border-neutral-300 rounded-xl px-2.5 py-2 font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-neutral-600 mb-1">Tiền điện lẻ cuối kỳ</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={settleForm.elecUsedCost}
+                      onChange={(e) => setSettleForm({ ...settleForm, elecUsedCost: e.target.value })}
+                      className="w-full border border-neutral-300 rounded-xl px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-neutral-600 mb-1">Tiền nước lẻ cuối kỳ</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={settleForm.waterUsedCost}
+                      onChange={(e) => setSettleForm({ ...settleForm, waterUsedCost: e.target.value })}
+                      className="w-full border border-neutral-300 rounded-xl px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-neutral-600 mb-1">Chi phí sửa chữa / vệ sinh</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={settleForm.repairCost}
+                      onChange={(e) => setSettleForm({ ...settleForm, repairCost: e.target.value })}
+                      className="w-full border border-neutral-300 rounded-xl px-2.5 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-neutral-600 mb-1">Khấu trừ khác</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={settleForm.otherDeduction}
+                      onChange={(e) => setSettleForm({ ...settleForm, otherDeduction: e.target.value })}
+                      className="w-full border border-neutral-300 rounded-xl px-2.5 py-2"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-slate-900 text-white p-3.5 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-[11px] text-slate-300">
+                      Cọc {formatVND(dep)} − Khấu trừ {formatVND(totalDeduct)}
+                    </div>
+                    <div className="text-sm font-extrabold text-amber-400">
+                      {refundAmount >= 0
+                        ? `Hoàn lại khách: ${formatVND(refundAmount)}`
+                        : `Khách cần đóng thêm: ${formatVND(Math.abs(refundAmount))}`}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const summary =
+                        `[QUYẾT TOÁN TRẢ PHÒNG] ${settleForm.roomLabel || "Phòng trọ"}\n` +
+                        `• Tiền cọc: ${formatVND(dep)}\n` +
+                        `• Trừ Điện/Nước cuối kỳ: ${formatVND(
+                          Number(settleForm.elecUsedCost || 0) + Number(settleForm.waterUsedCost || 0)
+                        )}\n` +
+                        `• Trừ Sửa chữa/Khác: ${formatVND(
+                          Number(settleForm.repairCost || 0) + Number(settleForm.otherDeduction || 0)
+                        )}\n` +
+                        `=> ${
+                          refundAmount >= 0
+                            ? `SỐ TIỀN HOÀN LẠI: ${formatVND(refundAmount)}`
+                            : `SỐ TIỀN BÙ THÊM: ${formatVND(Math.abs(refundAmount))}`
+                        }`;
+                      navigator.clipboard?.writeText(summary);
+                      setSettleCopied(true);
+                      setTimeout(() => setSettleCopied(false), 3000);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer shrink-0"
+                  >
+                    {settleCopied ? "✓ Đã copy" : "Copy phiếu"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </AppShell>
   );

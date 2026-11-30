@@ -329,13 +329,16 @@ async function preprocessMeterImage(file: File): Promise<Blob | File> {
 }
 
 function extractMeterCandidates(rawText: string, meterType: "ELECTRIC" | "WATER"): number[] {
-  // Chuẩn hóa các ký tự OCR hay nhầm với chữ số trên mặt đồng hồ cơ/LCD
-  const normalized = rawText
-    .replace(/[OoQq]/g, "0")
-    .replace(/[Il|!]/g, "1")
-    .replace(/[Zz]/g, "2")
-    .replace(/[Ss]/g, "5")
-    .replace(/[Bb]/g, "8");
+  // Chỉ chuẩn hóa ký tự dễ nhầm (O->0, I->1, Z->2, S->5, B->8) bên trong các cụm có chứa chữ số, tránh biến chữ thường thành số giả
+  const normalized = rawText.replace(/[0-9OoQqIl|!ZzSsBb.,\s]{3,}/g, (chunk) => {
+    if (!/\d/.test(chunk)) return chunk;
+    return chunk
+      .replace(/[OoQq]/g, "0")
+      .replace(/[Il|!]/g, "1")
+      .replace(/[Zz]/g, "2")
+      .replace(/[Ss]/g, "5")
+      .replace(/[Bb]/g, "8");
+  });
 
   const maxPlausible = meterType === "ELECTRIC" ? 999999 : 99999;
   const tokens =

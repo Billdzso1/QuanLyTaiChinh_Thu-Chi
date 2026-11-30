@@ -4,7 +4,13 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissionsServer";
 import { getKvJson, getKvJsonWithFallback, setKvJson } from "@/lib/dbStore";
-import { DEFAULT_TIERED_PRICING, type TieredPricingConfig } from "@/lib/utilityTiers";
+import {
+  calculateTieredCost,
+  DEFAULT_TIERED_PRICING,
+  type TierBreakdownLine,
+  type TieredPricingConfig,
+} from "@/lib/utilityTiers";
+import nodemailer from "nodemailer";
 
 export interface UtilityBillRecord {
   id: string;
@@ -37,6 +43,11 @@ export interface UtilityBillRecord {
   totalAmount: number;
   isPaid: boolean;
   note?: string;
+  pricingMode?: "FIXED" | "TIERED";
+  elecCost?: number;
+  waterCost?: number;
+  elecBreakdown?: TierBreakdownLine[];
+  waterBreakdown?: TierBreakdownLine[];
   updatedAt: string;
 }
 
@@ -186,9 +197,27 @@ export async function POST(request: Request) {
     const waterRate = Number(body.waterRate ?? 20000);
     const serviceFee = Number(body.serviceFee || 0);
     const roomRent = Number(body.roomRent ?? roomDb?.price ?? 0);
+    const pricingMode = body.pricingMode === "TIERED" ? "TIERED" : "FIXED";
 
-    const elecCost = Math.max(0, newElectric - oldElectric) * electricRate;
-    const waterCost = Math.max(0, newWater - oldWater) * waterRate;
+    const elecDiff = Math.max(0, newElectric - oldElectric);
+    const waterDiff = Math.max(0, newWater - oldWater);
+    let elecCost = elecDiff * electricRate;
+    let waterCost = waterDiff * waterRate;
+    let elecBreakdown: TierBreakdownLine[] | undefined;
+    let waterBreakdown: TierBreakdownLine[] | undefined;
+
+    if (pricingMode === "TIERED") {
+      const tiersCfg =
+        (await getKvJson<TieredPricingConfig>("landlord_tiered_pricing")) ||
+        DEFAULT_TIERED_PRICING;
+      const eRes = calculateTieredCost(elecDiff, tiersCfg.electricTiers, "kWh");
+      const wRes = calculateTieredCost(waterDiff, tiersCfg.waterTiers, "m³");
+      elecCost = eRes.total;
+      waterCost = wRes.total;
+      elecBreakdown = eRes.breakdown;
+      waterBreakdown = wRes.breakdown;
+    }
+
     const totalAmount = roomRent + elecCost + waterCost + serviceFee;
 
     const recordId = `${body.roomId}_${body.monthKey}`;
@@ -248,6 +277,11 @@ export async function POST(request: Request) {
       totalAmount,
       isPaid: body.isPaid !== undefined ? Boolean(body.isPaid) : Boolean(existingItem?.isPaid),
       note: body.note ? String(body.note) : undefined,
+      pricingMode,
+      elecCost,
+      waterCost,
+      elecBreakdown,
+      waterBreakdown,
       updatedAt: new Date().toISOString(),
     };
 
@@ -257,6 +291,146 @@ export async function POST(request: Request) {
 
     await writeJsonArray(UTILITIES_FILE, list);
     return NextResponse.json({ utility: record }, { status: 201 });
+  }
+
+  if (body.type === "BULK_UTILITY") {
+    const items = Array.isArray(body.items) ? body.items : [];
+    if (items.length === 0) {
+      return NextResponse.json({ error: "Không có dữ liệu phòng để lưu" }, { status: 400 });
+    }
+    const list = await readJsonArray<UtilityBillRecord>(UTILITIES_FILE);
+    const pricingMode = body.pricingMode === "TIERED" ? "TIERED" : "FIXED";
+    const tiersCfg =
+      pricingMode === "TIERED"
+        ? (await getKvJson<TieredPricingConfig>("landlord_tiered_pricing")) || DEFAULT_TIERED_PRICING
+        : null;
+
+    const roomIds = items.map((it: { roomId: string }) => String(it.roomId));
+    const roomsDb = await prisma.room.findMany({
+      where: { id: { in: roomIds } },
+      include: {
+        property: true,
+        contracts: {
+          where: { status: { in: ["ACTIVE", "RESERVED"] } },
+          orderBy: { signedDate: "desc" },
+          take: 1,
+          include: { customer: true },
+        },
+      },
+    });
+    const roomMap = new Map(roomsDb.map((r) => [r.id, r]));
+
+    const saved: UtilityBillRecord[] = [];
+    for (const rawItem of items) {
+      const roomId = String(rawItem.roomId || "");
+      const monthKey = String(rawItem.monthKey || body.monthKey || "");
+      if (!roomId || !monthKey) continue;
+      const roomDb = roomMap.get(roomId);
+      const oldElectric = Number(rawItem.oldElectric || 0);
+      const newElectric = Number(rawItem.newElectric || 0);
+      const electricRate = Number(rawItem.electricRate ?? 3800);
+      const oldWater = Number(rawItem.oldWater || 0);
+      const newWater = Number(rawItem.newWater || 0);
+      const waterRate = Number(rawItem.waterRate ?? 20000);
+      const serviceFee = Number(rawItem.serviceFee || 0);
+      const roomRent = Number(rawItem.roomRent ?? roomDb?.price ?? 0);
+
+      const elecDiff = Math.max(0, newElectric - oldElectric);
+      const waterDiff = Math.max(0, newWater - oldWater);
+      let elecCost = elecDiff * electricRate;
+      let waterCost = waterDiff * waterRate;
+      let elecBreakdown: TierBreakdownLine[] | undefined;
+      let waterBreakdown: TierBreakdownLine[] | undefined;
+      if (pricingMode === "TIERED" && tiersCfg) {
+        const eRes = calculateTieredCost(elecDiff, tiersCfg.electricTiers, "kWh");
+        const wRes = calculateTieredCost(waterDiff, tiersCfg.waterTiers, "m³");
+        elecCost = eRes.total;
+        waterCost = wRes.total;
+        elecBreakdown = eRes.breakdown;
+        waterBreakdown = wRes.breakdown;
+      }
+
+      const totalAmount = roomRent + elecCost + waterCost + serviceFee;
+      const recordId = `${roomId}_${monthKey}`;
+      const existingItem = list.find((x) => x.id === recordId);
+      const activeCust = roomDb?.contracts?.[0]?.customer;
+
+      const record: UtilityBillRecord = {
+        id: recordId,
+        roomId,
+        roomLabel: roomDb ? `${roomDb.property.name} — ${roomDb.roomNumber}` : String(rawItem.roomLabel || ""),
+        propertyId: roomDb?.propertyId,
+        propertyName: roomDb?.property.name,
+        roomNumber: roomDb?.roomNumber,
+        district: roomDb?.property.district,
+        address: roomDb?.property.address,
+        floor: roomDb?.floor,
+        area: roomDb?.area,
+        landlordName: roomDb?.property.landlordName || undefined,
+        landlordPhone: roomDb?.property.landlordPhone || undefined,
+        tenantName: activeCust?.fullName,
+        tenantPhone: activeCust?.phone,
+        monthKey,
+        roomRent,
+        oldElectric,
+        newElectric,
+        electricRate,
+        oldWater,
+        newWater,
+        waterRate,
+        serviceFee,
+        totalAmount,
+        isPaid: Boolean(existingItem?.isPaid),
+        note: rawItem.note ? String(rawItem.note) : existingItem?.note,
+        pricingMode,
+        elecCost,
+        waterCost,
+        elecBreakdown,
+        waterBreakdown,
+        updatedAt: new Date().toISOString(),
+      };
+      const idx = list.findIndex((x) => x.id === recordId);
+      if (idx >= 0) list[idx] = record;
+      else list.unshift(record);
+      saved.push(record);
+    }
+
+    await writeJsonArray(UTILITIES_FILE, list);
+    return NextResponse.json({ ok: true, count: saved.length, items: saved }, { status: 201 });
+  }
+
+  if (body.type === "SEND_BILL_EMAIL") {
+    const toEmail = String(body.email || "").trim();
+    const subject = String(body.subject || "Thông báo Tiền phòng & Điện Nước NDAHOME");
+    const textBody = String(body.message || "");
+    const qrUrl = body.qrUrl ? String(body.qrUrl) : "";
+    let emailSent = false;
+    const smtpUser = process.env.SMTP_USER;
+    const smtpPass = process.env.SMTP_PASS;
+    if (smtpUser && smtpPass && toEmail) {
+      try {
+        const transporter = nodemailer.createTransport({
+          service: "gmail",
+          auth: { user: smtpUser, pass: smtpPass },
+        });
+        await transporter.sendMail({
+          from: `"NDAHOME Phòng Trọ" <${smtpUser}>`,
+          to: toEmail,
+          subject,
+          html: `
+            <div style="font-family: Arial, sans-serif; max-width: 540px; margin: auto; border: 1px solid #6366f1; border-radius: 12px; padding: 20px;">
+              <h2 style="margin-top:0; color:#1e1b4b;">${subject}</h2>
+              <pre style="white-space: pre-wrap; font-family: Arial, sans-serif; font-size: 13px; line-height: 1.5; color: #334155;">${textBody}</pre>
+              ${qrUrl ? `<div style="margin-top: 14px; text-align: center;"><img src="${qrUrl}" alt="VietQR" style="width: 180px; height: 180px; border: 1px solid #cbd5e1; border-radius: 8px;" /></div>` : ""}
+            </div>
+          `,
+        });
+        emailSent = true;
+      } catch (err) {
+        console.error("Send utility bill email error:", err);
+      }
+    }
+    return NextResponse.json({ ok: true, emailSent });
   }
 
   if (body.type === "ISSUE") {
@@ -431,6 +605,13 @@ export async function PATCH(request: Request) {
     const list = await readJsonArray<ResidentRecord>(RESIDENTS_FILE);
     const next = list.filter((x) => x.id !== body.id);
     await writeJsonArray(RESIDENTS_FILE, next);
+    return NextResponse.json({ ok: true });
+  }
+
+  if (body.type === "DELETE_UTILITY") {
+    const list = await readJsonArray<UtilityBillRecord>(UTILITIES_FILE);
+    const next = list.filter((x) => x.id !== body.id);
+    await writeJsonArray(UTILITIES_FILE, next);
     return NextResponse.json({ ok: true });
   }
 
