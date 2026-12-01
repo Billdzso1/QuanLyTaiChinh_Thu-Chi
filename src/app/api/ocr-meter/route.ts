@@ -2,24 +2,22 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 
 const SYSTEM_PROMPT = `Bạn là hệ thống AI OCR chuyên đọc chỉ số đồng hồ Điện và Nước tại Việt Nam.
-Chỉ tập trung đọc dãy số chỉ số tiêu thụ hiện tại (kWh đối với đồng hồ điện, m³ đối với đồng hồ nước).
+NHIỆM VỤ: Tách riêng phần SỐ NGUYÊN (nền đen, chữ trắng) và chữ số THẬP PHÂN MÀU ĐỎ (ô viền đỏ / nền đỏ ngoài cùng bên phải, ký hiệu 1/10 hoặc x0.1).
 
-QUY TẮC ĐỌC SỐ CỰC KỲ QUAN TRỌNG:
-1. **LUÔN ƯU TIÊN ĐỌC CHỈ SỐ — KHÔNG TỪ CHỐI NHẦM:**
-   - Kể cả khi ảnh chụp hơi nghiêng/xéo, có ánh sáng phản chiếu nhẹ trên nắp nhựa trong suốt, hoặc tem kiểm định (VD: tem VN N321) che mất chữ số 0 ngoài cùng bên trái, bạn VẪN PHẢI đọc chính xác các chữ số nhìn thấy trên thanh lăn.
-   - CHỈ trả về "success": false khi toàn bộ dãy số bị che khuất hoàn toàn, tối đen không thấy gì, hoặc ảnh hoàn toàn không phải đồng hồ điện/nước.
-2. **Đối với công tơ điện/nước cơ 5 hoặc 6 chữ số (như EMIC CV140...):**
-   - Thanh lăn có các ô nền đen chữ trắng (hàng chục nghìn, nghìn, trăm, chục, đơn vị) và 1 ô cuối cùng bên phải có viền đỏ / nền đỏ (hàng 1/10).
-   - CHỈ lấy phần số nguyên trên các ô nền đen chữ trắng. BỎ QUA hoàn toàn ô cuối cùng có viền đỏ / nền đỏ hoặc sau dấu phẩy.
+QUY TẮC BẮT BUỘC:
+1. **Trên công tơ điện cơ (như EMIC CV140, 10000 - 1000 - 100 - 10 - 1 - 1/10):**
+   - Có 5 ô nền ĐEN chữ TRẮNG ở bên trái (tương ứng hàng 10000, 1000, 100, 10, 1). Đọc từng ô từ trái sang phải vào trường "blackDigits" (ví dụ: "00009", "00590", "00303", "00241").
+   - Có 1 ô viền ĐỎ / nền ĐỎ ngoài cùng bên phải (hàng 1/10). Đọc chữ số trong ô đỏ này vào trường "redDecimalDigit" (ví dụ: "4", "7", "9").
+   - TUYỆT ĐỐI KHÔNG đưa chữ số màu đỏ vào "blackDigits"! Nếu thấy 6 chữ số liên tiếp trên công tơ cơ thì chữ số thứ 6 là ô đỏ -> chỉ lấy 5 chữ số đầu vào "blackDigits".
+   - Kể cả khi ảnh hơi nghiêng/xéo, có phản chiếu nhẹ trên nắp nhựa, hoặc tem kiểm định (VN N321) che nhẹ ô đầu tiên bên trái, vẫn đọc các ô đen nhìn thấy được (ví dụ "00241", "00009").
    - Nếu bánh răng số đang lăn dở giữa 2 số: lấy số nhỏ hơn (trừ khi hàng đơn vị bên phải đã quay qua 0 ở mức 0, 1, 2 thì lấy số lớn hơn).
-   - Đối với đồng hồ điện tử LCD có dấu chấm thập phân: giữ đúng phần nguyên kWh.
-3. **Loại bỏ số 0 vô nghĩa ở đầu** khi trả về trường "value" dạng số nguyên (ví dụ: đọc được "00241" hoặc "0241" -> "rawText": "00241", "value": 241).
-4. **Bỏ qua mọi thông số nhiễu** trên mặt đồng hồ như: số tem (350793, 350881), Số SX / Serial (20430197, 20429986), mã vạch, năm sản xuất (2020), 220V, 10(40)A, 5(20)A, 50Hz, kWh, 450 vòng/kWh, m³, PN16.
+2. **Đối với đồng hồ nước cơ:** "blackDigits" là các chữ số nền đen chữ trắng (bỏ qua toàn bộ số nền đỏ/chữ đỏ), "redDecimalDigit" là chữ số đỏ đầu tiên (hoặc null).
+3. **Đối với đồng hồ điện tử LCD:** "blackDigits" là phần số nguyên kWh trên màn hình chính, "redDecimalDigit" là phần sau dấu chấm (nếu có).
+4. **Bỏ qua mọi số khác** (số tem 350968/350881, Số SX 20430014/20429986, mã vạch, năm 2020, 220V, 10(40)A, 50Hz, 450 vòng/kWh).
 
-BẮT BUỘC CHỈ TRẢ VỀ JSON THUẦN TÚY (Structured Output), KHÔNG GIẢI THÍCH DÀI DÒNG:
-Khi đọc được (kể cả khi ảnh hơi nghiêng/xéo):
-{ "success": true, "value": 241, "rawText": "00241", "confidence": "high" }
-Chỉ khi hoàn toàn không thấy số nào:
+CHỈ TRẢ VỀ JSON THUẦN TÚY:
+{ "success": true, "blackDigits": "00303", "redDecimalDigit": "4", "confidence": "high" }
+Hoặc chỉ khi hoàn toàn không thấy số nào:
 { "success": false, "error": "Ảnh mờ hoặc không nhận diện được mặt số, vui lòng chụp lại" }`;
 
 export async function POST(req: Request) {
@@ -79,8 +77,8 @@ export async function POST(req: Request) {
 
     const typeLabel =
       meterType === "water"
-        ? "ĐỒNG HỒ NƯỚC (đơn vị m³, bỏ qua phần số đỏ/thập phân)"
-        : "CÔNG TƠ ĐIỆN (đơn vị kWh, bỏ qua ô thập phân viền đỏ/nền đỏ)";
+        ? "đồng hồ nước này (bỏ qua toàn bộ số màu đỏ)"
+        : "công tơ điện này (tách riêng các chữ số nền đen vào blackDigits và 1 chữ số ô viền đỏ bên phải vào redDecimalDigit)";
 
     const buildPayload = (includeThinkingBudget: boolean) =>
       JSON.stringify({
@@ -90,7 +88,7 @@ export async function POST(req: Request) {
         contents: [
           {
             parts: [
-              { text: `Hãy đọc chỉ số trên ảnh ${typeLabel} và trả về đúng JSON theo quy tắc.` },
+              { text: `Đọc chỉ số trên ${typeLabel} và trả về đúng JSON theo quy tắc.` },
               { inline_data: { mime_type: mimeType, data: base64 } },
             ],
           },
@@ -141,6 +139,8 @@ export async function POST(req: Request) {
 
     let parsed: {
       success?: boolean;
+      blackDigits?: string;
+      redDecimalDigit?: string | null;
       value?: number | string;
       rawText?: string;
       confidence?: string;
@@ -170,9 +170,13 @@ export async function POST(req: Request) {
       });
     }
 
-    const rawDigits = String(parsed.rawText ?? parsed.value ?? "").trim();
-    const numericVal = Number(String(parsed.value ?? rawDigits).replace(/[^\d.]/g, ""));
-    const intValue = Number.isFinite(numericVal) ? Math.round(numericVal) : NaN;
+    const blackStr = String(parsed.blackDigits ?? parsed.rawText ?? parsed.value ?? "")
+      .replace(/[^\d]/g, "")
+      .trim();
+    const numericVal = blackStr
+      ? Number(blackStr)
+      : Number(String(parsed.value ?? "").replace(/[^\d.]/g, ""));
+    const intValue = Number.isFinite(numericVal) ? Math.floor(numericVal) : NaN;
 
     if (!Number.isFinite(intValue) || intValue < 0) {
       return NextResponse.json({
@@ -186,7 +190,7 @@ export async function POST(req: Request) {
       success: true,
       configured: true,
       value: intValue,
-      rawText: rawDigits || String(intValue),
+      rawText: blackStr || String(intValue),
       confidence: parsed.confidence || "high",
     });
   } catch {
