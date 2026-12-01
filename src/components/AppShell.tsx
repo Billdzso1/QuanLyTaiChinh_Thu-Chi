@@ -6,8 +6,9 @@ import { usePathname, useRouter } from "next/navigation";
 import { CompanyLogo } from "./CompanyLogo";
 import { TopKpiCelebrationModal } from "./TopKpiCelebrationModal";
 import { ChatbotWidget } from "./ChatbotWidget";
+import { RoleGuideDrawer } from "./RoleGuideDrawer";
 import type { ModuleKey, PermissionSet } from "@/lib/permissions";
-import { Lock, ChevronDown, Crown, Sparkles, MessageSquare } from "lucide-react";
+import { Lock, ChevronDown, Crown, Sparkles, MessageSquare, BookOpen } from "lucide-react";
 import {
   LayoutDashboard,
   Wallet,
@@ -176,6 +177,11 @@ const NAV_ITEMS: NavItem[] = [
     label: "Nhóm Chat Công ty",
     icon: <MessageSquare className="w-4 h-4" />,
   },
+  {
+    href: "/guide",
+    label: "Hướng dẫn sử dụng",
+    icon: <BookOpen className="w-4 h-4" />,
+  },
 ];
 
 interface NotificationItem {
@@ -225,6 +231,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [showBackToTop, setShowBackToTop] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -292,6 +299,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         item.href === "/landlord/utilities/bills" ||
         item.href === "/landlord/pricing" ||
         item.href === "/landlord/operations" ||
+        item.href === "/guide" ||
         item.href === "/profile"
       );
     }
@@ -378,6 +386,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       idleCls: "text-slate-700 hover:bg-rose-50 hover:text-rose-700",
       iconCls: "text-rose-600",
       badgeBg: "bg-rose-50 text-rose-600",
+    },
+    {
+      id: "guide",
+      label: "Hướng dẫn sử dụng",
+      icon: <BookOpen className="w-4 h-4" />,
+      hrefs: ["/guide"],
+      activeCls: "bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-sm shadow-indigo-500/25",
+      idleCls: "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700",
+      iconCls: "text-indigo-600",
+      badgeBg: "bg-indigo-50 text-indigo-600",
     },
   ];
 
@@ -582,7 +600,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-50 to-cyan-50 hover:from-indigo-100 hover:to-cyan-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold cursor-pointer transition shadow-2xs"
+              title="Xem hướng dẫn sử dụng trang này & quy trình chức vụ"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
+              <span className="hidden sm:inline">Hướng dẫn</span>
+            </button>
+
             <div className="relative">
               <button
                 type="button"
@@ -944,6 +972,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         userName={user?.fullName}
       />
       <TopKpiCelebrationModal userRole={user?.role} userName={user?.fullName} />
+      <RoleGuideDrawer
+        open={guideOpen}
+        onClose={() => setGuideOpen(false)}
+        pathname={pathname}
+        userRole={user?.role}
+      />
     </div>
   );
 }
