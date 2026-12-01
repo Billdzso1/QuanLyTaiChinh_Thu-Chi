@@ -81,10 +81,13 @@ export function MeterCropScanModal({
         rect
       );
       onScanned(result);
-      if (result.reading !== null) {
+      if (result.reading !== null && result.status !== "error") {
         onClose();
       } else {
-        setErrorText("Chưa nhận diện rõ dãy số trong khung vừa chọn. Hãy kéo khung sát hơn vào đúng hàng chữ số rồi thử lại.");
+        setErrorText(
+          result.errorReason ||
+            "Chưa nhận diện rõ dãy số trong khung vừa chọn. Hãy kéo khung sát hơn vào đúng hàng chữ số rồi thử lại."
+        );
       }
     } catch {
       setErrorText("Không thể quét vùng ảnh này, vui lòng thử lại hoặc nhập tay.");

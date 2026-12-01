@@ -121,6 +121,8 @@ interface SlotScanState {
   progress: number;
   statusText: string;
   candidates: number[];
+  isError?: boolean;
+  serialNumber?: string | null;
 }
 
 const INITIAL_SCAN_STATE: Record<MeterSlotKey, SlotScanState> = {
@@ -464,18 +466,21 @@ export default function LandlordUtilitiesPage() {
       setForm((prev) => ({
         ...prev,
         ...(uploadedUrl ? { [imgField]: uploadedUrl } : {}),
-        ...(scanRes.reading !== null ? { [slot]: String(scanRes.reading) } : {}),
+        ...(scanRes.reading !== null && scanRes.status !== "error" ? { [slot]: String(scanRes.reading) } : {}),
       }));
 
+      const isErr = scanRes.status === "error" || scanRes.reading === null;
       setScanStates((prev) => ({
         ...prev,
         [slot]: {
           scanning: false,
           progress: 100,
+          isError: isErr,
+          serialNumber: scanRes.serialNumber || null,
           statusText:
-            scanRes.reading !== null
+            scanRes.reading !== null && scanRes.status !== "error"
               ? `Đã tự điền chỉ số: ${scanRes.reading}`
-              : "Đã lưu ảnh — bấm 'Khoanh số' trên ảnh để quét chuẩn",
+              : scanRes.errorReason || "Đã lưu ảnh — bấm 'Khoanh số' trên ảnh để quét chuẩn hoặc chụp lại rõ hơn",
           candidates: scanRes.candidates.slice(0, 4),
         },
       }));
@@ -860,8 +865,20 @@ export default function LandlordUtilitiesPage() {
         )}
 
         {!st.scanning && st.statusText && (
-          <div className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1">
-            ✓ {st.statusText}
+          <div
+            className={`text-[10px] font-bold rounded-lg px-2 py-1 border ${
+              st.isError
+                ? "text-rose-700 bg-rose-50 border-rose-200"
+                : "text-emerald-700 bg-emerald-50 border-emerald-200"
+            }`}
+          >
+            {st.isError ? "⚠ " : "✓ "}
+            {st.statusText}
+            {st.serialNumber ? (
+              <span className="ml-1.5 inline-block px-1.5 py-0.5 rounded bg-white/80 border border-slate-200 text-slate-700 font-mono">
+                Serial: {st.serialNumber}
+              </span>
+            ) : null}
           </div>
         )}
 
@@ -2313,18 +2330,21 @@ export default function LandlordUtilitiesPage() {
           onScanned={(scanRes) => {
             if (!cropModalTarget) return;
             const slot = cropModalTarget.slot;
-            if (scanRes.reading !== null) {
+            if (scanRes.reading !== null && scanRes.status !== "error") {
               setForm((prev) => ({ ...prev, [slot]: String(scanRes.reading) }));
             }
+            const isErr = scanRes.status === "error" || scanRes.reading === null;
             setScanStates((prev) => ({
               ...prev,
               [slot]: {
                 scanning: false,
                 progress: 100,
+                isError: isErr,
+                serialNumber: scanRes.serialNumber || null,
                 statusText:
-                  scanRes.reading !== null
+                  scanRes.reading !== null && scanRes.status !== "error"
                     ? `Đã quét vùng chọn: ${scanRes.reading}`
-                    : "Chưa đọc rõ — hãy khoanh sát lại vùng số hoặc nhập tay",
+                    : scanRes.errorReason || "Chưa đọc rõ — hãy khoanh sát lại vùng số hoặc nhập tay",
                 candidates: scanRes.candidates.slice(0, 4),
               },
             }));
