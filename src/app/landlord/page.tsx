@@ -211,6 +211,9 @@ export default function LandlordPortalPage() {
   });
 
   const [showRoomModal, setShowRoomModal] = useState(false);
+  const [showQuickRoomModal, setShowQuickRoomModal] = useState(false);
+  const [savingQuickRoom, setSavingQuickRoom] = useState(false);
+  const [quickRoomForm, setQuickRoomForm] = useState({ customerAddress: "", customerName: "" });
   const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [selectedContract, setSelectedContract] = useState<ContractItem | null>(null);
@@ -539,6 +542,16 @@ export default function LandlordPortalPage() {
                 className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-yellow-200 via-amber-400 to-amber-500 hover:brightness-110 text-neutral-950 text-xs font-black inline-flex items-center gap-1.5 shadow-[0_0_25px_rgba(251,191,36,0.35)] transition cursor-pointer disabled:opacity-50"
               >
                 <Plus className="w-4 h-4" /> Thêm Phòng mới
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setQuickRoomForm({ customerAddress: "", customerName: "" });
+                  setShowQuickRoomModal(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:brightness-110 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 shadow-[0_0_20px_rgba(34,211,238,0.3)] transition cursor-pointer"
+              >
+                <Plus className="w-4 h-4" /> Tạo phòng mới (Kiểu 2)
               </button>
             </div>
           </div>
@@ -1935,6 +1948,92 @@ export default function LandlordPortalPage() {
             onClose={() => setFloodConfigTarget(null)}
             onSaved={loadData}
           />
+        )}
+
+        {/* Modal Tạo phòng mới Kiểu 2 (Chỉ nhập Địa chỉ khách ở + Tên khách) */}
+        {showQuickRoomModal && (
+          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!quickRoomForm.customerAddress.trim() || !quickRoomForm.customerName.trim() || savingQuickRoom) return;
+                setSavingQuickRoom(true);
+                try {
+                  const res = await fetch("/api/landlord", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      entity: "ROOM_QUICK",
+                      customerAddress: quickRoomForm.customerAddress.trim(),
+                      customerName: quickRoomForm.customerName.trim(),
+                    }),
+                  });
+                  if (res.ok) {
+                    setShowQuickRoomModal(false);
+                    setQuickRoomForm({ customerAddress: "", customerName: "" });
+                    loadData();
+                  }
+                } finally {
+                  setSavingQuickRoom(false);
+                }
+              }}
+              className="bg-white rounded-3xl max-w-md w-full p-6 space-y-4 shadow-2xl border border-cyan-200"
+            >
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-base font-black text-slate-900">Tạo phòng mới (Kiểu 2)</h3>
+                  <p className="text-[11px] text-slate-500">Nhập nhanh địa chỉ khách ở và tên khách thuê</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowQuickRoomModal(false)}
+                  className="p-1.5 hover:bg-slate-100 rounded-xl cursor-pointer"
+                >
+                  <X className="w-4 h-4 text-slate-500" />
+                </button>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Địa chỉ khách ở *</label>
+                  <input
+                    required
+                    value={quickRoomForm.customerAddress}
+                    onChange={(e) => setQuickRoomForm({ ...quickRoomForm, customerAddress: e.target.value })}
+                    placeholder="VD: 48 Lâm Văn Bền, P. Tân Kiểng, Quận 7"
+                    className="w-full border border-slate-300 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Tên khách *</label>
+                  <input
+                    required
+                    value={quickRoomForm.customerName}
+                    onChange={(e) => setQuickRoomForm({ ...quickRoomForm, customerName: e.target.value })}
+                    placeholder="VD: Nguyễn Văn A"
+                    className="w-full border border-slate-300 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowQuickRoomModal(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingQuickRoom}
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 text-white text-xs font-extrabold shadow-sm hover:opacity-95 disabled:opacity-50 cursor-pointer"
+                >
+                  {savingQuickRoom ? "Đang tạo..." : "Lưu tạo phòng"}
+                </button>
+              </div>
+            </form>
+          </div>
         )}
 
         {/* Modal Mã QR Cổng Khách thuê cho từng phòng (Chỉ kích hoạt khi phòng Đã thuê) */}

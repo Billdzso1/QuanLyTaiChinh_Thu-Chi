@@ -178,6 +178,98 @@ export async function POST(request: Request) {
     return NextResponse.json({ room: created }, { status: 201 });
   }
 
+  if (body.entity === "ROOM_QUICK") {
+    const customerAddress = String(body.customerAddress || "").trim();
+    const customerName = String(body.customerName || "").trim();
+    if (!customerAddress || !customerName) {
+      return NextResponse.json(
+        { error: "Vui lòng nhập đầy đủ Địa chỉ khách ở và Tên khách" },
+        { status: 400 }
+      );
+    }
+
+    const districtMatch = customerAddress.match(/(Quận\s*\d+|Q\.?\s*\d+|Bình Thạnh|Phú Nhuận|Tân Bình|Tân Phú|Gò Vấp|Thủ Đức|Bình Tân)/i);
+    const inferredDistrict = districtMatch ? districtMatch[0].replace(/^Q\.?\s*/i, "Quận ") : "TP.HCM";
+
+    const allProps = await prisma.property.findMany({ include: { rooms: true } });
+    let prop = allProps.find(
+      (p) =>
+        normalizeText(p.address) === normalizeText(customerAddress) &&
+        (user.role !== "LANDLORD" || isOwnedByLandlord(p, user))
+    );
+
+    if (!prop) {
+      const createdProp = await prisma.property.create({
+        data: {
+          name: customerAddress,
+          district: inferredDistrict,
+          address: customerAddress,
+          landlordName: user.fullName,
+          landlordPhone: String(user.phone || "").trim(),
+        },
+        include: { rooms: true },
+      });
+      prop = createdProp;
+    }
+
+    const nextNumber = `P.${String((prop.rooms?.length || 0) + 1).padStart(2, "0")}`;
+    const createdRoom = await prisma.room.create({
+      data: {
+        propertyId: prop.id,
+        roomNumber: nextNumber,
+        roomType: "PHONG_TRO",
+        floor: 1,
+        area: 25,
+        price: 0,
+        status: "RENTED",
+      },
+    });
+
+    const customer = await prisma.customer.create({
+      data: {
+        fullName: customerName,
+        phone: "Chưa cập nhật",
+        salesId: user.id,
+        status: "SIGNED",
+      },
+    });
+
+    const now = new Date();
+    const endDate = new Date(now);
+    endDate.setFullYear(endDate.getFullYear() + 1);
+    const contractCode = `HD-NHANH-${Date.now().toString().slice(-6)}`;
+
+    const contract = await prisma.contract.create({
+      data: {
+        contractCode,
+        customerId: customer.id,
+        roomId: createdRoom.id,
+        salesId: user.id,
+        durationMonths: 12,
+        monthlyRent: 0,
+        depositAmount: 0,
+        companyCommissionRate: 0,
+        companyRevenue: 0,
+        landlordPayable: 0,
+        signedDate: now,
+        startDate: now,
+        endDate,
+        status: "ACTIVE",
+        note: `Tạo phòng nhanh kiểu 2 — Địa chỉ: ${customerAddress}`,
+      },
+    });
+
+    await logAudit({
+      userId: user.id,
+      action: "LANDLORD_CREATE_ROOM_QUICK",
+      entity: "Room",
+      entityId: createdRoom.id,
+      details: `${user.fullName} tạo phòng kiểu 2 (${customerAddress}) cho khách ${customerName}`,
+    });
+
+    return NextResponse.json({ room: createdRoom, property: prop, contract }, { status: 201 });
+  }
+
   return NextResponse.json({ error: "Invalid entity" }, { status: 400 });
 }
 
