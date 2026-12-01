@@ -270,7 +270,138 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     loadNotifications();
   }, [router]);
 
+  function formatNotifTime(iso: string): string {
+    const diffMs = Date.now() - new Date(iso).getTime();
+    if (!Number.isFinite(diffMs) || diffMs < 60_000) return "Vừa xong";
+    const mins = Math.floor(diffMs / 60_000);
+    if (mins < 60) return `${mins} phút trước`;
+    const hrs = Math.floor(mins / 60);
+    if (hrs < 24) return `${hrs} giờ trước`;
+    return new Date(iso).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
+  }
+
+  function resolveNotificationTarget(
+    n: NotificationItem,
+    role?: string
+  ): { href: string; tag: string; tagCls: string } {
+    const text = `${n.type || ""} ${n.title || ""} ${n.message || ""} ${n.link || ""}`.toLowerCase();
+    const fallbackByRole: Record<string, string> = {
+      ADMIN: "/",
+      ACCOUNTANT: "/finance",
+      SALES: "/sales",
+      LANDLORD: "/landlord",
+      IT: "/it",
+      MARKETING: "/chat",
+    };
+
+    const canAccess = (href: string) => {
+      if (!role || role === "ADMIN") return true;
+      if (href === "/") return false;
+      if (role === "LANDLORD") {
+        return href.startsWith("/landlord") || href === "/guide" || href === "/profile";
+      }
+      if (role === "ACCOUNTANT") {
+        return ["/finance", "/budgets", "/approvals", "/payroll", "/sales", "/attendance", "/chat", "/guide", "/profile"].some((p) =>
+          href.startsWith(p)
+        );
+      }
+      if (role === "SALES") {
+        return ["/sales", "/approvals", "/attendance", "/chat", "/guide", "/profile"].some((p) =>
+          href.startsWith(p)
+        );
+      }
+      if (role === "IT") {
+        return ["/it", "/approvals", "/attendance", "/chat", "/guide", "/profile"].some((p) =>
+          href.startsWith(p)
+        );
+      }
+      if (role === "MARKETING") {
+        return ["/marketing", "/approvals", "/attendance", "/chat", "/guide", "/profile"].some((p) =>
+          href.startsWith(p)
+        );
+      }
+      return true;
+    };
+
+    let href = n.link || "";
+    let tag = "Thông báo";
+    let tagCls = "bg-indigo-100 text-indigo-700";
+
+    if (text.includes("điện") || text.includes("nước") || text.includes("hóa đơn")) {
+      href = href || (role === "LANDLORD" ? "/landlord/utilities/bills" : "/finance");
+      tag = "Điện – Nước";
+      tagCls = "bg-cyan-100 text-cyan-800";
+    } else if (text.includes("sự cố") || text.includes("tạm trú") || text.includes("trả phòng")) {
+      href = href || (role === "LANDLORD" ? "/landlord/operations" : "/it");
+      tag = "Vận hành";
+      tagCls = "bg-orange-100 text-orange-800";
+    } else if (text.includes("đề xuất") || text.includes("duyệt")) {
+      href = href || "/approvals";
+      tag = "Phê duyệt";
+      tagCls = "bg-amber-100 text-amber-800";
+    } else if (text.includes("ngân sách")) {
+      href = href || "/budgets";
+      tag = "Ngân sách";
+      tagCls = "bg-violet-100 text-violet-800";
+    } else if (text.includes("lương") || text.includes("hoa hồng")) {
+      href = href || (role === "ADMIN" || role === "ACCOUNTANT" ? "/payroll" : "/profile");
+      tag = "Lương & HH";
+      tagCls = "bg-emerald-100 text-emerald-800";
+    } else if (text.includes("thu") || text.includes("chi") || text.includes("công nợ")) {
+      href = href || "/finance";
+      tag = "Thu – Chi";
+      tagCls = "bg-emerald-100 text-emerald-800";
+    } else if (text.includes("hợp đồng") || text.includes("cọc") || text.includes("khách")) {
+      href = href || (role === "LANDLORD" ? "/landlord" : "/sales");
+      tag = "Hợp đồng";
+      tagCls = "bg-sky-100 text-sky-800";
+    } else if (text.includes("ứng tuyển") || text.includes("phỏng vấn") || text.includes("cv")) {
+      href = href || "/applications";
+      tag = "Tuyển dụng";
+      tagCls = "bg-fuchsia-100 text-fuchsia-800";
+    } else if (text.includes("chấm công") || text.includes("nghỉ phép")) {
+      href = href || "/attendance";
+      tag = "Chấm công";
+      tagCls = "bg-violet-100 text-violet-800";
+    } else if (text.includes("chat") || text.includes("tin nhắn")) {
+      href = href || "/chat";
+      tag = "Nhóm chat";
+      tagCls = "bg-rose-100 text-rose-800";
+    } else if (text.includes("it") || text.includes("kỹ thuật") || text.includes("ticket")) {
+      href = href || "/it";
+      tag = "Kỹ thuật IT";
+      tagCls = "bg-cyan-100 text-cyan-800";
+    }
+
+    if (!href || !canAccess(href)) {
+      href = fallbackByRole[role || ""] || "/profile";
+    }
+    return { href, tag, tagCls };
+  }
+
+  async function handleNotificationClick(n: NotificationItem) {
+    const target = resolveNotificationTarget(n, user?.role);
+    setNotifOpen(false);
+    if (!n.isRead) {
+      setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, isRead: true } : item)));
+      setUnreadCount((prev) => {
+        const next = Math.max(0, prev - 1);
+        cachedUnreadCount = next;
+        return next;
+      });
+      fetch("/api/notifications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: n.id }),
+      }).catch(() => undefined);
+    }
+    router.push(target.href);
+  }
+
   async function markAllRead() {
+    setNotifications((prev) => prev.map((item) => ({ ...item, isRead: true })));
+    cachedUnreadCount = 0;
+    setUnreadCount(0);
     await fetch("/api/notifications", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -596,57 +727,105 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setNotifOpen((v) => !v)}
-                className="relative p-2 rounded-xl text-slate-700 hover:bg-indigo-50 hover:text-indigo-700 transition-colors cursor-pointer"
+                className={`relative p-2.5 rounded-2xl transition-all cursor-pointer border ${
+                  unreadCount > 0
+                    ? "bg-gradient-to-br from-indigo-50 via-sky-50 to-cyan-50 border-indigo-200 text-indigo-700 shadow-sm shadow-indigo-500/15 hover:shadow-md"
+                    : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-indigo-50 hover:text-indigo-700"
+                }`}
                 title="Thông báo nội bộ"
               >
-                <Bell className="w-5 h-5" />
+                <Bell className={`w-5 h-5 ${unreadCount > 0 ? "nda-bell-bob text-indigo-600" : ""}`} />
                 {unreadCount > 0 && (
-                  <span className="absolute top-1 right-1 w-4 h-4 rounded-full bg-gradient-to-r from-indigo-600 to-cyan-500 text-white text-[10px] flex items-center justify-center font-bold">
-                    {unreadCount}
-                  </span>
+                  <>
+                    <span className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-rose-400/60 animate-ping" />
+                    <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 text-white text-[10px] flex items-center justify-center font-extrabold shadow-sm ring-2 ring-white">
+                      {unreadCount > 99 ? "99+" : unreadCount}
+                    </span>
+                  </>
                 )}
               </button>
 
-              {notifOpen && (
+              {notifOpen && (() => {
+                const headerTheme =
+                  (user?.role && ROLE_BADGE_MAP[user.role]?.bannerCls) || "from-indigo-600 via-violet-600 to-cyan-500";
+                const roleLabel = (user?.role && ROLE_BADGE_MAP[user.role]?.label) || "Nhân sự";
+                return (
                 <>
                   <div className="fixed inset-0 z-30" onClick={() => setNotifOpen(false)} />
-                  <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl border border-neutral-200 shadow-xl z-40 overflow-hidden">
-                    <div className="px-4 py-2.5 border-b border-neutral-200 flex items-center justify-between bg-neutral-50">
-                      <span className="text-xs font-bold text-neutral-900">Thông báo nội bộ ({unreadCount})</span>
+                  <div className="absolute right-0 mt-2.5 w-80 sm:w-96 bg-white rounded-3xl border border-indigo-200/80 shadow-2xl shadow-indigo-950/15 z-40 overflow-hidden nda-bubble-in">
+                    <div className={`px-4 py-3 bg-gradient-to-r ${headerTheme} text-white flex items-center justify-between gap-2`}>
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center">
+                          <Bell className="w-4 h-4" />
+                        </span>
+                        <div>
+                          <div className="text-xs font-extrabold leading-tight">
+                            Thông báo {roleLabel}
+                          </div>
+                          <div className="text-[10px] text-white/85">
+                            {unreadCount > 0 ? `${unreadCount} thông báo chưa đọc` : "Đã xem tất cả thông báo"}
+                          </div>
+                        </div>
+                      </div>
                       {unreadCount > 0 && (
                         <button
                           type="button"
                           onClick={markAllRead}
-                          className="text-[11px] text-amber-700 hover:underline font-medium cursor-pointer"
+                          className="px-2.5 py-1 rounded-xl bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold backdrop-blur-xs cursor-pointer transition"
                         >
-                          Đánh dấu đã đọc
+                          Đọc tất cả
                         </button>
                       )}
                     </div>
-                    <div className="max-h-72 overflow-y-auto divide-y divide-neutral-100">
+
+                    <div className="max-h-80 overflow-y-auto divide-y divide-slate-100">
                       {notifications.length === 0 ? (
-                        <div className="p-4 text-xs text-neutral-500 text-center">Chưa có thông báo nào</div>
+                        <div className="p-6 text-xs text-slate-500 text-center space-y-1">
+                          <Bell className="w-6 h-6 text-slate-300 mx-auto" />
+                          <div>Chưa có thông báo nào cho bộ phận của bạn</div>
+                        </div>
                       ) : (
-                        notifications.map((n) => (
-                          <Link
-                            key={n.id}
-                            href={n.link || "/profile"}
-                            onClick={() => setNotifOpen(false)}
-                            className={`block px-4 py-3 hover:bg-amber-50/50 transition-colors ${!n.isRead ? "bg-amber-50/40" : ""
+                        notifications.map((n) => {
+                          const target = resolveNotificationTarget(n, user?.role);
+                          return (
+                            <button
+                              key={n.id}
+                              type="button"
+                              onClick={() => handleNotificationClick(n)}
+                              className={`w-full text-left block px-4 py-3 transition-all cursor-pointer ${
+                                !n.isRead
+                                  ? "bg-gradient-to-r from-indigo-50/70 via-sky-50/40 to-white hover:from-indigo-100/70"
+                                  : "bg-white hover:bg-slate-50 opacity-80"
                               }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="text-xs font-bold text-neutral-900">{n.title}</div>
-                              {!n.isRead && <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0 mt-1" />}
-                            </div>
-                            <div className="text-[11px] text-neutral-600 mt-0.5 line-clamp-2">{n.message}</div>
-                          </Link>
-                        ))
+                            >
+                              <div className="flex items-center justify-between gap-2 mb-1">
+                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${target.tagCls}`}>
+                                  {target.tag}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  <span className="text-[10px] text-slate-400 font-medium">
+                                    {formatNotifTime(n.createdAt)}
+                                  </span>
+                                  {!n.isRead && (
+                                    <span className="w-2 h-2 rounded-full bg-gradient-to-r from-rose-500 to-amber-500 shrink-0 shadow-xs" />
+                                  )}
+                                </div>
+                              </div>
+                              <div className={`text-xs ${!n.isRead ? "font-extrabold text-slate-900" : "font-semibold text-slate-700"}`}>
+                                {n.title}
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5 line-clamp-2 leading-relaxed">
+                                {n.message}
+                              </div>
+                            </button>
+                          );
+                        })
                       )}
                     </div>
                   </div>
                 </>
-              )}
+                );
+              })()}
             </div>
             {user && (() => {
               const roleBadge = ROLE_BADGE_MAP[user.role] || {

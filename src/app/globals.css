@@ -202,6 +202,29 @@
   animation: nda-sticker-bounce 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+@keyframes nda-bell-bob {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  20% {
+    transform: translateY(-2.5px) rotate(-10deg);
+  }
+  40% {
+    transform: translateY(-1px) rotate(10deg);
+  }
+  60% {
+    transform: translateY(-2px) rotate(-6deg);
+  }
+  80% {
+    transform: translateY(0) rotate(4deg);
+  }
+}
+
+.nda-bell-bob {
+  animation: nda-bell-bob 2.2s ease-in-out infinite;
+  transform-origin: top center;
+}
+
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }

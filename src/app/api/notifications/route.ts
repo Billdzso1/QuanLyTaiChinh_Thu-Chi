@@ -29,9 +29,15 @@ export async function PATCH(request: Request) {
 
   const body = await request.json();
   if (body.id) {
-    await prisma.notification.update({ where: { id: body.id }, data: { isRead: true } });
+    await prisma.notification.updateMany({
+      where: { id: String(body.id), userId: user.id },
+      data: { isRead: true },
+    });
   } else {
     await prisma.notification.updateMany({ where: { userId: user.id }, data: { isRead: true } });
   }
-  return NextResponse.json({ ok: true });
+  const unreadCount = await prisma.notification.count({
+    where: { userId: user.id, isRead: false },
+  });
+  return NextResponse.json({ ok: true, unreadCount });
 }
