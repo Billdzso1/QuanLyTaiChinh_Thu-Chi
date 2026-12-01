@@ -71,7 +71,7 @@ export function getDefaultPermissionMatrix(): RolePermissionMatrix {
       landlord: { ...FULL },
     },
     ACCOUNTANT: {
-      dashboard: { ...VIEW_ONLY },
+      dashboard: { ...NONE },
       finance: { ...VIEW_CREATE_EDIT },
       sales: { ...VIEW_ONLY },
       rooms: { ...VIEW_ONLY },

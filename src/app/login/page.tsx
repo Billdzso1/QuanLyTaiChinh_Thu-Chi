@@ -47,7 +47,7 @@ export default function LoginPage() {
         const role = data.user?.role;
         const homeByRole: Record<string, string> = {
           ADMIN: "/",
-          ACCOUNTANT: "/",
+          ACCOUNTANT: "/finance",
           SALES: "/sales",
           IT: "/it",
           LANDLORD: "/landlord",

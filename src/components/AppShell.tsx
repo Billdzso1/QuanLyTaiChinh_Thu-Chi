@@ -64,7 +64,7 @@ const NAV_ITEMS: NavItem[] = [
     href: "/",
     label: "Dashboard Tổng quan",
     icon: <LayoutDashboard className="w-4 h-4" />,
-    roles: ["ADMIN", "ACCOUNTANT"],
+    roles: ["ADMIN"],
     module: "dashboard",
   },
   {
@@ -289,6 +289,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const filteredNav = NAV_ITEMS.filter((item) => {
     if (!user) return !item.roles;
+    if (item.href === "/") return user.role === "ADMIN";
     if (user.permissions && item.module) {
       return Boolean(user.permissions[item.module]?.view);
     }

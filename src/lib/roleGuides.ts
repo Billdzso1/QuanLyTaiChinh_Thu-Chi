@@ -526,7 +526,7 @@ export const PAGE_GUIDES: PageGuideInfo[] = [
   {
     pathPrefix: "/",
     title: "Trang chủ Tổng quan (Dashboard)",
-    roleTags: ["ADMIN", "ACCOUNTANT", "SALES", "IT", "MARKETING"],
+    roleTags: ["ADMIN"],
     purpose: "Xem nhanh các chỉ số tài chính, dòng tiền, công nợ, cảnh báo và truy cập nhanh các module.",
     howToUse: [
       "Theo dõi biểu đồ Thu – Chi theo tháng và tỷ lệ công nợ.",

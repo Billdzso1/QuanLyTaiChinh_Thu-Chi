@@ -76,8 +76,9 @@ export default function DashboardPage() {
       .then((me) => {
         const role = me?.user?.role || "";
         setUserRole(role);
-        if (role && role !== "ADMIN" && role !== "ACCOUNTANT") {
+        if (role && role !== "ADMIN") {
           const homeByRole: Record<string, string> = {
+            ACCOUNTANT: "/finance",
             SALES: "/sales",
             IT: "/it",
             MARKETING: "/chat",
