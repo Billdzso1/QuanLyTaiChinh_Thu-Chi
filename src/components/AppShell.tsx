@@ -591,17 +591,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => setGuideOpen(true)}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-indigo-50 to-cyan-50 hover:from-indigo-100 hover:to-cyan-100 text-indigo-700 border border-indigo-200 text-xs font-extrabold cursor-pointer transition shadow-2xs"
-              title="Xem hướng dẫn sử dụng trang này & quy trình chức vụ"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-indigo-600" />
-              <span className="hidden sm:inline">Hướng dẫn</span>
-            </button>
-
+          <div className="flex items-center gap-3 shrink-0">
             <div className="relative">
               <button
                 type="button"
