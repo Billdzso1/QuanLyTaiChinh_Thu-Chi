@@ -781,15 +781,17 @@ export default function LandlordUtilitiesPage() {
         </div>
 
         {params.imgUrl ? (
-          <div className="relative group rounded-xl overflow-hidden border border-slate-200 bg-slate-100 h-28">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={params.imgUrl}
-              alt={params.sideLabel}
-              onClick={() => setZoomImageUrl(params.imgUrl)}
-              className="w-full h-full object-cover cursor-pointer"
-            />
-            <div className="absolute inset-x-0 bottom-0 bg-slate-950/75 backdrop-blur-xs px-2 py-1 flex items-center justify-between gap-1 text-[10px] text-white">
+          <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-950 flex flex-col">
+            <div className="h-44 w-full flex items-center justify-center p-1">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={params.imgUrl}
+                alt={params.sideLabel}
+                onClick={() => setZoomImageUrl(params.imgUrl)}
+                className="max-w-full max-h-full w-auto h-auto object-contain cursor-pointer rounded-lg"
+              />
+            </div>
+            <div className="bg-slate-900 border-t border-slate-800 px-2.5 py-1.5 flex items-center justify-between gap-1 text-[10px] text-white">
               <button
                 type="button"
                 onClick={() => setZoomImageUrl(params.imgUrl)}
@@ -1663,7 +1665,7 @@ export default function LandlordUtilitiesPage() {
                           className="rounded-xl bg-white/10 border border-white/15 p-1.5 cursor-pointer hover:bg-white/15"
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={item.url} alt={item.lbl} className="w-full h-16 object-cover rounded-lg" />
+                          <img src={item.url} alt={item.lbl} className="w-full h-24 object-contain bg-slate-900/80 rounded-lg" />
                           <div className="text-[10px] text-center text-cyan-100 font-semibold mt-1 truncate">
                             {item.lbl}
                           </div>
@@ -2037,7 +2039,7 @@ export default function LandlordUtilitiesPage() {
                                     <img
                                       src={photo.url || ""}
                                       alt={photo.label}
-                                      className="w-full h-16 object-cover rounded-lg"
+                                      className="w-full h-24 object-contain bg-slate-900/5 rounded-lg"
                                     />
                                     <div className="text-[10px] text-center font-semibold text-slate-700 mt-1 truncate">
                                       {photo.label}
