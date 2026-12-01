@@ -28,6 +28,9 @@ export interface UtilityBillPrintData {
   oldWaterImg?: string | null;
   newWaterImg?: string | null;
   serviceFee: number;
+  vehicleCount?: number;
+  parkingFee?: number;
+  extraFee?: number;
   totalAmount: number;
   isPaid: boolean;
   note?: string;
@@ -218,6 +221,24 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
           <td>Trọn gói hàng tháng</td>
           <td class="right">${formatVND(data.serviceFee)}</td>
         </tr>
+        ${
+          (data.parkingFee ?? 0) > 0 || (data.vehicleCount ?? 0) > 0
+            ? `<tr>
+          <td>5. Tiền giữ xe</td>
+          <td>${data.vehicleCount ?? 0} xe × 100.000 đ/xe</td>
+          <td class="right">${formatVND(data.parkingFee ?? (data.vehicleCount ?? 0) * 100000)}</td>
+        </tr>`
+            : ""
+        }
+        ${
+          (data.extraFee ?? 0) > 0
+            ? `<tr>
+          <td>6. Chi phí phát sinh</td>
+          <td>${data.note ? esc(data.note) : "Chi phí phát sinh khác"}</td>
+          <td class="right">${formatVND(data.extraFee ?? 0)}</td>
+        </tr>`
+            : ""
+        }
         <tr class="total-row">
           <td colspan="2">TỔNG CỘNG CẦN THANH TOÁN</td>
           <td class="right">${formatVND(data.totalAmount)}</td>

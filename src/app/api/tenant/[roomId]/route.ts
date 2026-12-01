@@ -3,10 +3,11 @@ import path from "path";
 import { prisma } from "@/lib/prisma";
 import { getKvJsonWithFallback, setKvJson } from "@/lib/dbStore";
 import { normalizePhoneDigits, verifyTenantQrToken } from "@/lib/tenantQr";
-import type { MaintenanceIssueRecord, UtilityBillRecord } from "@/app/api/landlord/extras/route";
+import type { MaintenanceIssueRecord, ResidentRecord, UtilityBillRecord } from "@/app/api/landlord/extras/route";
 
 const UTILITIES_FILE = path.join(process.cwd(), "data", "landlord-utilities.json");
 const ISSUES_FILE = path.join(process.cwd(), "data", "landlord-issues.json");
+const RESIDENTS_FILE = path.join(process.cwd(), "data", "landlord-residents.json");
 
 export async function GET(
   request: Request,
@@ -76,15 +77,18 @@ export async function GET(
     });
   }
 
-  const [utilities, issues] = await Promise.all([
+  const [utilities, issues, residents] = await Promise.all([
     getKvJsonWithFallback<UtilityBillRecord[]>("landlord_landlord-utilities", UTILITIES_FILE, []),
     getKvJsonWithFallback<MaintenanceIssueRecord[]>("landlord_landlord-issues", ISSUES_FILE, []),
+    getKvJsonWithFallback<ResidentRecord[]>("landlord_landlord-residents", RESIDENTS_FILE, []),
   ]);
 
   const roomBills = utilities
     .filter((u) => u.roomId === room.id)
     .sort((a, b) => b.monthKey.localeCompare(a.monthKey));
   const roomIssues = issues.filter((i) => i.roomId === room.id);
+  const roomResidents = residents.filter((r) => r.roomId === room.id);
+  const vehicleCount = roomResidents.filter((r) => Boolean(r.vehiclePlate?.trim())).length;
 
   return NextResponse.json({
     requiresAuth: false,
@@ -122,6 +126,8 @@ export async function GET(
     },
     bills: roomBills,
     issues: roomIssues,
+    residents: roomResidents,
+    vehicleCount,
   });
 }
 

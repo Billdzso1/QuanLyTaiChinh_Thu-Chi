@@ -42,6 +42,10 @@ export interface UtilityBillRecord {
   oldWaterImg?: string | null;
   newWaterImg?: string | null;
   serviceFee: number;
+  vehicleCount?: number;
+  parkingRate?: number;
+  parkingFee?: number;
+  extraFee?: number;
   totalAmount: number;
   isPaid: boolean;
   note?: string;
@@ -80,6 +84,8 @@ export interface ResidentRecord {
   idCard?: string;
   vehiclePlate?: string;
   keyCardCode?: string;
+  residenceType?: "TAM_TRU" | "TAM_VANG";
+  residenceNote?: string;
   tempResidenceDone: boolean;
   createdAt: string;
 }
@@ -203,6 +209,11 @@ export async function POST(request: Request) {
       body.waterRate ?? (waterBillingType === "PER_PERSON" ? 100000 : 20000)
     );
     const serviceFee = Number(body.serviceFee ?? 200000);
+    const vehicleCount = Math.max(0, Number(body.vehicleCount ?? 0));
+    const parkingRate = Math.max(0, Number(body.parkingRate ?? 100000));
+    const parkingFee =
+      body.parkingFee !== undefined ? Math.max(0, Number(body.parkingFee || 0)) : vehicleCount * parkingRate;
+    const extraFee = Math.max(0, Number(body.extraFee ?? 0));
     const roomRent = Number(body.roomRent ?? roomDb?.price ?? 0);
     const pricingMode = body.pricingMode === "TIERED" ? "TIERED" : "FIXED";
 
@@ -228,7 +239,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const totalAmount = roomRent + elecCost + waterCost + serviceFee;
+    const totalAmount = roomRent + elecCost + waterCost + serviceFee + parkingFee + extraFee;
 
     const recordId = `${body.roomId}_${body.monthKey}`;
     const existingItem = list.find((x) => x.id === recordId);
@@ -286,6 +297,10 @@ export async function POST(request: Request) {
             : null
           : existingItem?.newWaterImg || null,
       serviceFee,
+      vehicleCount,
+      parkingRate,
+      parkingFee,
+      extraFee,
       totalAmount,
       isPaid: body.isPaid !== undefined ? Boolean(body.isPaid) : Boolean(existingItem?.isPaid),
       note: body.note ? String(body.note) : undefined,
@@ -350,6 +365,11 @@ export async function POST(request: Request) {
         rawItem.waterRate ?? (waterBillingType === "PER_PERSON" ? 100000 : 20000)
       );
       const serviceFee = Number(rawItem.serviceFee ?? 200000);
+      const vehicleCount = Math.max(0, Number(rawItem.vehicleCount ?? 0));
+      const parkingRate = Math.max(0, Number(rawItem.parkingRate ?? 100000));
+      const parkingFee =
+        rawItem.parkingFee !== undefined ? Math.max(0, Number(rawItem.parkingFee || 0)) : vehicleCount * parkingRate;
+      const extraFee = Math.max(0, Number(rawItem.extraFee ?? 0));
       const roomRent = Number(rawItem.roomRent ?? roomDb?.price ?? 0);
 
       const elecDiff = Math.max(0, newElectric - oldElectric);
@@ -370,7 +390,7 @@ export async function POST(request: Request) {
         }
       }
 
-      const totalAmount = roomRent + elecCost + waterCost + serviceFee;
+      const totalAmount = roomRent + elecCost + waterCost + serviceFee + parkingFee + extraFee;
       const recordId = `${roomId}_${monthKey}`;
       const existingItem = list.find((x) => x.id === recordId);
       const activeCust = roomDb?.contracts?.[0]?.customer;
@@ -401,6 +421,10 @@ export async function POST(request: Request) {
         waterBillingType,
         waterPeople,
         serviceFee,
+        vehicleCount,
+        parkingRate,
+        parkingFee,
+        extraFee,
         totalAmount,
         isPaid: Boolean(existingItem?.isPaid),
         note: rawItem.note ? String(rawItem.note) : existingItem?.note,
@@ -515,6 +539,8 @@ export async function POST(request: Request) {
       idCard: body.idCard ? String(body.idCard).trim() : undefined,
       vehiclePlate: body.vehiclePlate ? String(body.vehiclePlate).trim().toUpperCase() : undefined,
       keyCardCode: body.keyCardCode ? String(body.keyCardCode).trim() : undefined,
+      residenceType: body.residenceType === "TAM_VANG" ? "TAM_VANG" : "TAM_TRU",
+      residenceNote: body.residenceNote ? String(body.residenceNote).trim() : undefined,
       tempResidenceDone: Boolean(body.tempResidenceDone),
       createdAt: new Date().toISOString(),
     };

@@ -99,6 +99,10 @@ interface UtilityBill {
   oldWaterImg?: string | null;
   newWaterImg?: string | null;
   serviceFee: number;
+  vehicleCount?: number;
+  parkingRate?: number;
+  parkingFee?: number;
+  extraFee?: number;
   totalAmount: number;
   isPaid: boolean;
   note?: string;
@@ -129,6 +133,9 @@ const INITIAL_SCAN_STATE: Record<MeterSlotKey, SlotScanState> = {
 export default function LandlordUtilitiesPage() {
   const [rooms, setRooms] = useState<RoomOption[]>([]);
   const [utilities, setUtilities] = useState<UtilityBill[]>([]);
+  const [residents, setResidents] = useState<
+    { id: string; roomId: string; fullName: string; vehiclePlate?: string }[]
+  >([]);
   const [loading, setLoading] = useState(true);
   const [savingBill, setSavingBill] = useState(false);
   const [saveSuccessMsg, setSaveSuccessMsg] = useState("");
@@ -207,6 +214,9 @@ export default function LandlordUtilitiesPage() {
     oldWaterImg: "",
     newWaterImg: "",
     serviceFee: "200000",
+    vehicleCount: "0",
+    parkingRate: "100000",
+    extraFee: "0",
     note: "",
   });
 
@@ -226,6 +236,7 @@ export default function LandlordUtilitiesPage() {
     if (extRes.ok) {
       const ext = await extRes.json();
       setUtilities(ext.utilities || []);
+      setResidents(ext.residents || []);
       setPropertyRates(ext.propertyRates || []);
       if (ext.tieredPricing) setTieredPricing(ext.tieredPricing);
     }
@@ -267,11 +278,14 @@ export default function LandlordUtilitiesPage() {
           setBulkPropertyId((prev) => prev || loadedRooms[0].propertyId);
         }
       }
+      let loadedResidents: { id: string; roomId: string; fullName: string; vehiclePlate?: string }[] = [];
       if (extRes.ok) {
         const ext = await extRes.json();
         loadedBills = ext.utilities || [];
         loadedRates = ext.propertyRates || [];
+        loadedResidents = ext.residents || [];
         setUtilities(loadedBills);
+        setResidents(loadedResidents);
         setPropertyRates(loadedRates);
         if (ext.tieredPricing) setTieredPricing(ext.tieredPricing);
       }
@@ -285,6 +299,9 @@ export default function LandlordUtilitiesPage() {
           const rm = loadedRooms.find((item) => item.id === qRoomId);
           const rate = rm ? loadedRates.find((pr) => pr.propertyId === rm.propertyId) : undefined;
           setHistoryRoomId(qRoomId);
+          const roomVehCount = loadedResidents.filter(
+            (res) => res.roomId === qRoomId && Boolean(res.vehiclePlate?.trim())
+          ).length;
           if (matched) {
             setForm({
               roomId: qRoomId,
@@ -302,6 +319,9 @@ export default function LandlordUtilitiesPage() {
               oldWaterImg: matched.oldWaterImg || "",
               newWaterImg: matched.newWaterImg || "",
               serviceFee: String(matched.serviceFee),
+              vehicleCount: String(matched.vehicleCount ?? roomVehCount),
+              parkingRate: String(matched.parkingRate ?? 100000),
+              extraFee: String(matched.extraFee ?? 0),
               note: matched.note || "",
             });
           } else {
@@ -314,6 +334,9 @@ export default function LandlordUtilitiesPage() {
               waterPeople: "1",
               waterRate: "100000",
               serviceFee: rate ? String(rate.serviceFee) : "200000",
+              vehicleCount: String(roomVehCount),
+              parkingRate: "100000",
+              extraFee: "0",
             }));
           }
         }
@@ -339,6 +362,10 @@ export default function LandlordUtilitiesPage() {
       .sort((a, b) => b.monthKey.localeCompare(a.monthKey));
     const latestPrev = previousBills[0];
 
+    const roomVehCount = residents.filter(
+      (res) => res.roomId === rid && Boolean(res.vehiclePlate?.trim())
+    ).length;
+
     if (exactMonthBill) {
       setForm({
         roomId: rid,
@@ -356,6 +383,9 @@ export default function LandlordUtilitiesPage() {
         oldWaterImg: exactMonthBill.oldWaterImg || "",
         newWaterImg: exactMonthBill.newWaterImg || "",
         serviceFee: String(exactMonthBill.serviceFee),
+        vehicleCount: String(exactMonthBill.vehicleCount ?? roomVehCount),
+        parkingRate: String(exactMonthBill.parkingRate ?? 100000),
+        extraFee: String(exactMonthBill.extraFee ?? 0),
         note: exactMonthBill.note || "",
       });
     } else {
@@ -376,6 +406,9 @@ export default function LandlordUtilitiesPage() {
         newWaterImg: "",
         electricRate: rate ? String(rate.electricRate) : "4000",
         serviceFee: rate ? String(rate.serviceFee) : "200000",
+        vehicleCount: String(roomVehCount),
+        parkingRate: "100000",
+        extraFee: "0",
         note: "",
       }));
     }
@@ -615,7 +648,11 @@ export default function LandlordUtilitiesPage() {
         ? waterTierCalc.total
         : waterDiff * Number(form.waterRate || 0);
   const previewService = Number(form.serviceFee || 0);
-  const previewTotal = (selectedRoom?.price || 0) + previewElec + previewWater + previewService;
+  const vehicleCountNum = Math.max(0, Number(form.vehicleCount || 0));
+  const previewParking = vehicleCountNum * Number(form.parkingRate || 100000);
+  const previewExtra = Math.max(0, Number(form.extraFee || 0));
+  const previewTotal =
+    (selectedRoom?.price || 0) + previewElec + previewWater + previewService + previewParking + previewExtra;
 
   // So sánh tháng trước & cảnh báo tiêu thụ bất thường (>40%)
   const prevMonthBill = utilities
@@ -1443,14 +1480,75 @@ export default function LandlordUtilitiesPage() {
                 )}
               </div>
 
-              <div className="sm:col-span-2">
-                <label className="block font-bold text-slate-800 mb-1">Ghi chú trên hóa đơn (nếu có)</label>
-                <input
-                  value={form.note}
-                  onChange={(e) => setForm({ ...form, note: e.target.value })}
-                  placeholder="VD: Vui lòng thanh toán trước ngày mùng 5 hàng tháng..."
-                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2"
-                />
+              {/* KHỐI TIỀN GIỮ XE (tự cập nhật theo số xe của phòng × 100k) */}
+              <div className="sm:col-span-2 p-4 rounded-2xl bg-gradient-to-br from-emerald-50/70 via-white to-teal-50/60 border border-emerald-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-extrabold text-sm text-emerald-950">
+                    🚗 Tiền giữ xe — {vehicleCountNum} xe × {formatVND(Number(form.parkingRate || 100000))} ={" "}
+                    <span className="text-emerald-700">{formatVND(previewParking)}</span>
+                  </div>
+                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2.5 py-0.5 rounded-full">
+                    Tự động cập nhật theo biển số xe của phòng
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-600">Số lượng xe của phòng (chiếc)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={form.vehicleCount}
+                      onChange={(e) => setForm({ ...form, vehicleCount: e.target.value })}
+                      className="w-full mt-1 border border-emerald-300 rounded-xl px-3 py-2 bg-white font-mono font-black text-emerald-700"
+                    />
+                  </div>
+                  <div>
+                    <span className="text-[11px] font-semibold text-slate-600">Đơn giá giữ xe (đ/chiếc)</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={form.parkingRate}
+                      onChange={(e) => setForm({ ...form, parkingRate: e.target.value })}
+                      className="w-full mt-1 border border-emerald-200 rounded-xl px-3 py-2 bg-white font-semibold"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* KHỐI CHI PHÍ PHÁT SINH & GHI CHÚ (Chỉ Admin/Chủ trọ nhập — Khách chỉ xem) */}
+              <div className="sm:col-span-2 p-4 rounded-2xl bg-gradient-to-br from-rose-50/60 via-white to-amber-50/60 border border-rose-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="font-extrabold text-sm text-rose-950">
+                    🧾 Chi phí phát sinh &amp; Ghi chú hóa đơn
+                  </div>
+                  <span className="text-[11px] font-bold text-rose-700 bg-rose-100 px-2.5 py-0.5 rounded-full">
+                    Chỉ Admin/Chủ trọ nhập • Khách chỉ xem
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Chi phí phát sinh (VNĐ)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      value={form.extraFee}
+                      onChange={(e) => setForm({ ...form, extraFee: e.target.value })}
+                      placeholder="0"
+                      className="w-full border border-rose-300 rounded-xl px-3 py-2 bg-white font-mono font-bold text-rose-700"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Ghi chú chi phí / hóa đơn (Khách thuê chỉ được xem)
+                    </label>
+                    <input
+                      value={form.note}
+                      onChange={(e) => setForm({ ...form, note: e.target.value })}
+                      placeholder="VD: Sửa vòi nước, thay bóng đèn, thanh toán trước mùng 5..."
+                      className="w-full border border-slate-300 rounded-xl px-3.5 py-2 bg-white"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -1504,6 +1602,16 @@ export default function LandlordUtilitiesPage() {
                   <span>Phí DV / Rác / Wifi</span>
                   <span className="font-bold text-white tabular-nums">{formatVND(previewService)}</span>
                 </div>
+                <div className="flex justify-between items-center text-slate-300">
+                  <span>Tiền giữ xe ({vehicleCountNum} xe × {formatVND(Number(form.parkingRate || 100000))})</span>
+                  <span className="font-bold text-emerald-300 tabular-nums">{formatVND(previewParking)}</span>
+                </div>
+                {previewExtra > 0 && (
+                  <div className="flex justify-between items-center text-slate-300">
+                    <span>Chi phí phát sinh</span>
+                    <span className="font-bold text-rose-300 tabular-nums">{formatVND(previewExtra)}</span>
+                  </div>
+                )}
               </div>
 
               {prevMonthBill && (

@@ -58,6 +58,8 @@ interface ResidentItem {
   idCard?: string;
   vehiclePlate?: string;
   keyCardCode?: string;
+  residenceType?: "TAM_TRU" | "TAM_VANG";
+  residenceNote?: string;
   tempResidenceDone: boolean;
   createdAt: string;
 }
@@ -98,6 +100,8 @@ export default function LandlordOperationsPage() {
     idCard: "",
     vehiclePlate: "",
     keyCardCode: "",
+    residenceType: "TAM_TRU" as "TAM_TRU" | "TAM_VANG",
+    residenceNote: "",
     tempResidenceDone: false,
   });
 
@@ -199,7 +203,7 @@ export default function LandlordOperationsPage() {
       }),
     });
     if (res.ok) {
-      setResForm({ roomId: "", fullName: "", phone: "", idCard: "", vehiclePlate: "", keyCardCode: "", tempResidenceDone: false });
+      setResForm({ roomId: "", fullName: "", phone: "", idCard: "", vehiclePlate: "", keyCardCode: "", residenceType: "TAM_TRU", residenceNote: "", tempResidenceDone: false });
       loadAll();
     }
   }
@@ -361,10 +365,36 @@ export default function LandlordOperationsPage() {
               </table>
             </div>
 
-            {/* Co-residents / Temp Residence / Vehicle Plates */}
+            {/* Co-residents / Temp Residence & Absence / Vehicle Plates */}
             <form onSubmit={handleAddResident} className="bg-white rounded-3xl border border-neutral-200 p-5 space-y-3 shadow-sm text-xs">
-              <div className="font-extrabold text-sm text-neutral-900">
-                + Đăng ký Nhân khẩu ở cùng / Biển số xe / Tạm trú
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-extrabold text-sm text-neutral-900">
+                  + Đăng ký Nhân khẩu ở cùng / Biển số xe / Tạm trú – Tạm vắng
+                </div>
+                <div className="inline-flex bg-slate-100 p-1 rounded-xl gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setResForm({ ...resForm, residenceType: "TAM_TRU" })}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition ${
+                      resForm.residenceType === "TAM_TRU"
+                        ? "bg-emerald-600 text-white shadow-xs"
+                        : "text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    + Đăng ký Tạm trú
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setResForm({ ...resForm, residenceType: "TAM_VANG" })}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition ${
+                      resForm.residenceType === "TAM_VANG"
+                        ? "bg-amber-500 text-white shadow-xs"
+                        : "text-slate-600 hover:bg-slate-200"
+                    }`}
+                  >
+                    + Đăng ký Tạm vắng
+                  </button>
+                </div>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 <div className="sm:col-span-2">
@@ -422,19 +452,31 @@ export default function LandlordOperationsPage() {
                 </div>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                <label className="inline-flex items-center gap-2 font-semibold text-neutral-700 cursor-pointer">
+                <div className="flex flex-wrap items-center gap-3 flex-1">
+                  <label className="inline-flex items-center gap-2 font-semibold text-neutral-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={resForm.tempResidenceDone}
+                      onChange={(e) => setResForm({ ...resForm, tempResidenceDone: e.target.checked })}
+                    />
+                    Đã khai báo công an phường (VNeID)
+                  </label>
                   <input
-                    type="checkbox"
-                    checked={resForm.tempResidenceDone}
-                    onChange={(e) => setResForm({ ...resForm, tempResidenceDone: e.target.checked })}
+                    value={resForm.residenceNote}
+                    onChange={(e) => setResForm({ ...resForm, residenceNote: e.target.value })}
+                    placeholder={
+                      resForm.residenceType === "TAM_VANG"
+                        ? "Lý do / Thời gian tạm vắng (VD: Về quê từ 01/12 - 05/12)..."
+                        : "Ghi chú tạm trú (nếu có)..."
+                    }
+                    className="flex-1 min-w-52 border border-neutral-300 rounded-xl px-3 py-1.5"
                   />
-                  Đã khai báo tạm trú công an phường (VNeID)
-                </label>
+                </div>
                 <button
                   type="submit"
                   className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 text-white border border-indigo-500/30 shadow-sm shadow-indigo-500/20 font-bold cursor-pointer"
                 >
-                  Lưu cư dân &amp; xe
+                  {resForm.residenceType === "TAM_VANG" ? "Lưu đăng ký Tạm vắng" : "Lưu cư dân & xe"}
                 </button>
               </div>
             </form>
@@ -443,9 +485,22 @@ export default function LandlordOperationsPage() {
               {residents.map((r) => (
                 <div key={r.id} className="bg-white rounded-2xl border border-neutral-200 p-4 flex items-center justify-between gap-3 shadow-sm">
                   <div className="space-y-1 text-xs">
-                    <div className="font-extrabold text-sm text-neutral-900">
-                      {r.fullName} <span className="font-normal text-neutral-500">({r.roomLabel})</span>
+                    <div className="font-extrabold text-sm text-neutral-900 flex flex-wrap items-center gap-1.5">
+                      <span>{r.fullName}</span>
+                      <span className="font-normal text-neutral-500 text-xs">({r.roomLabel})</span>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                          r.residenceType === "TAM_VANG"
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-indigo-100 text-indigo-700"
+                        }`}
+                      >
+                        {r.residenceType === "TAM_VANG" ? "Tạm vắng" : "Tạm trú"}
+                      </span>
                     </div>
+                    {r.residenceNote && (
+                      <div className="text-[11px] text-amber-700 italic">Ghi chú: {r.residenceNote}</div>
+                    )}
                     <div className="flex flex-wrap gap-2 text-neutral-600">
                       {r.phone && <span>SĐT: {r.phone}</span>}
                       {r.vehiclePlate && (
