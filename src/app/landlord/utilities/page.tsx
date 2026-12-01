@@ -6,7 +6,7 @@ import { AppShell } from "@/components/AppShell";
 import { AttachmentPreviewModal } from "@/components/AttachmentPreviewModal";
 import { MeterCropScanModal } from "@/components/MeterCropScanModal";
 import { buildUtilityBillHtml, printUtilityBillPdf, UtilityBillPrintData } from "@/lib/utilityBillPrint";
-import { scanMeterReadingFromImage } from "@/lib/smartScan";
+import { compressMeterImage, scanMeterReadingFromImage } from "@/lib/smartScan";
 import {
   calculateTieredCost,
   DEFAULT_TIERED_PRICING,
@@ -31,6 +31,7 @@ import {
   AlertTriangle,
   ScanLine,
   Camera,
+  Upload,
   Crop,
   User,
   Phone,
@@ -168,6 +169,7 @@ export default function LandlordUtilitiesPage() {
   const [showWaterScanBoxes, setShowWaterScanBoxes] = useState(true);
   const [scanStates, setScanStates] = useState<Record<MeterSlotKey, SlotScanState>>(INITIAL_SCAN_STATE);
   const [slotFiles, setSlotFiles] = useState<Partial<Record<MeterSlotKey, File>>>({});
+  const [highlightedSlot, setHighlightedSlot] = useState<MeterSlotKey | null>(null);
   const [cropModalTarget, setCropModalTarget] = useState<{
     slot: MeterSlotKey;
     meterType: "ELECTRIC" | "WATER";
@@ -426,6 +428,13 @@ export default function LandlordUtilitiesPage() {
     setScanStates(INITIAL_SCAN_STATE);
   }
 
+  function triggerSlotHighlight(slot: MeterSlotKey) {
+    setHighlightedSlot(slot);
+    setTimeout(() => {
+      setHighlightedSlot((curr) => (curr === slot ? null : curr));
+    }, 1800);
+  }
+
   async function handleMeterImageScan(
     slot: MeterSlotKey,
     meterType: "ELECTRIC" | "WATER",
@@ -442,19 +451,29 @@ export default function LandlordUtilitiesPage() {
       | "oldWaterImg"
       | "newWaterImg";
 
+    // Bước 2: Hiển thị thumbnail ngay lập tức + trạng thái "Đang quét chỉ số..."
+    const localPreviewUrl = URL.createObjectURL(file);
+    setForm((prev) => ({ ...prev, [imgField]: localPreviewUrl }));
     setScanStates((prev) => ({
       ...prev,
-      [slot]: { scanning: true, progress: 8, statusText: "Đang tải ảnh & quét đồng hồ...", candidates: [] },
+      [slot]: { scanning: true, progress: 12, statusText: "Đang quét chỉ số...", candidates: [] },
     }));
 
     try {
-      // Chạy song song: Lưu ảnh lên Neon PostgreSQL (/api/upload) + Quét OCR chỉ số trên mặt đồng hồ
+      // Bước 1: Nén ảnh phía client (~1024px, quality 0.8) để gửi đi nhanh nhất
+      const compressed = await compressMeterImage(file, 1024, 0.8);
+      const compressedFile =
+        compressed.blob instanceof File
+          ? compressed.blob
+          : new File([compressed.blob], "meter.jpg", { type: "image/jpeg" });
+
+      // Chạy song song: Lưu ảnh lên Neon PostgreSQL (/api/upload) + Quét OCR tức thì (/api/ocr-meter)
       const uploadPromise = (async () => {
         const fd = new FormData();
-        fd.append("file", file);
+        fd.append("file", compressedFile);
         const upRes = await fetch("/api/upload", { method: "POST", body: fd });
         const upJson = await upRes.json().catch(() => ({}));
-        return upRes.ok && upJson.url ? String(upJson.url) : "";
+        return upRes.ok && upJson.url ? String(upJson.url) : compressed.dataUrl || "";
       })();
 
       const ocrPromise = scanMeterReadingFromImage(file, meterType, (pct, status) => {
@@ -465,12 +484,18 @@ export default function LandlordUtilitiesPage() {
       });
 
       const [uploadedUrl, scanRes] = await Promise.all([uploadPromise, ocrPromise]);
+      URL.revokeObjectURL(localPreviewUrl);
 
+      const hasValidReading = scanRes.reading !== null && scanRes.status !== "error";
       setForm((prev) => ({
         ...prev,
         ...(uploadedUrl ? { [imgField]: uploadedUrl } : {}),
-        ...(scanRes.reading !== null && scanRes.status !== "error" ? { [slot]: String(scanRes.reading) } : {}),
+        ...(hasValidReading ? { [slot]: String(scanRes.reading) } : {}),
       }));
+
+      if (hasValidReading) {
+        triggerSlotHighlight(slot);
+      }
 
       const isErr = scanRes.status === "error" || scanRes.reading === null;
       setScanStates((prev) => ({
@@ -481,10 +506,9 @@ export default function LandlordUtilitiesPage() {
           isError: isErr,
           usedVisionAi: scanRes.usedVisionAi,
           serialNumber: scanRes.serialNumber || null,
-          statusText:
-            scanRes.reading !== null && scanRes.status !== "error"
-              ? `${scanRes.usedVisionAi ? "AI Vision" : "OCR cơ bản (chưa có GEMINI_API_KEY)"}: ${scanRes.reading}`
-              : scanRes.errorReason || "Đã lưu ảnh — bấm 'Khoanh số' trên ảnh để quét chuẩn hoặc chụp lại rõ hơn",
+          statusText: hasValidReading
+            ? `${scanRes.usedVisionAi ? "AI Vision" : "OCR cơ bản"}: ${scanRes.reading}`
+            : scanRes.errorReason || "Ảnh mờ hoặc không nhận diện được mặt số, vui lòng chụp lại",
           candidates: scanRes.candidates.slice(0, 4),
         },
       }));
@@ -494,6 +518,7 @@ export default function LandlordUtilitiesPage() {
         [slot]: {
           scanning: false,
           progress: 0,
+          isError: true,
           statusText: "Không quét được ảnh, vui lòng nhập số trực tiếp",
           candidates: [],
         },
@@ -822,8 +847,18 @@ export default function LandlordUtilitiesPage() {
               >
                 <Crop className="w-3 h-3" /> Khoanh số
               </button>
+              <label className="inline-flex items-center gap-1 font-bold text-emerald-300 hover:text-emerald-200 cursor-pointer">
+                <Camera className="w-3 h-3" /> Chụp lại
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => handleMeterImageScan(params.slot, params.meterType, e)}
+                  className="hidden"
+                />
+              </label>
               <label className="inline-flex items-center gap-1 font-bold text-white hover:text-cyan-200 cursor-pointer">
-                <Camera className="w-3 h-3" /> Đổi ảnh
+                <Upload className="w-3 h-3" /> Tải ảnh
                 <input
                   type="file"
                   accept="image/*"
@@ -841,17 +876,38 @@ export default function LandlordUtilitiesPage() {
             </div>
           </div>
         ) : (
-          <label className="flex flex-col items-center justify-center gap-1.5 h-28 rounded-xl border-2 border-dashed border-indigo-200 hover:border-indigo-500 bg-indigo-50/30 hover:bg-indigo-50/70 px-2 text-center cursor-pointer transition">
-            <Camera className="w-5 h-5 text-indigo-600" />
-            <span className="text-[11px] font-bold text-indigo-900">Tải ảnh chụp đồng hồ để quét</span>
-            <span className="text-[10px] text-slate-500">Tự động đọc số &amp; điền vào ô</span>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) => handleMeterImageScan(params.slot, params.meterType, e)}
-              className="hidden"
-            />
-          </label>
+          <div className="rounded-xl border-2 border-dashed border-indigo-200 bg-indigo-50/30 p-3 flex flex-col items-center justify-center gap-2 min-h-[112px]">
+            <div className="text-[11px] font-bold text-indigo-950 text-center">
+              AI Scan OCR — Tự điền vào{" "}
+              <span className="text-indigo-700 underline">
+                {params.slot.startsWith("old") ? "Chỉ số CŨ" : "Chỉ số MỚI"}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 w-full">
+              <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white text-[11px] font-bold shadow-sm cursor-pointer transition">
+                <Camera className="w-3.5 h-3.5" /> Chụp ảnh
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => handleMeterImageScan(params.slot, params.meterType, e)}
+                  className="hidden"
+                />
+              </label>
+              <label className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-indigo-300 text-indigo-800 text-[11px] font-bold shadow-xs cursor-pointer transition">
+                <Upload className="w-3.5 h-3.5" /> Tải ảnh
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => handleMeterImageScan(params.slot, params.meterType, e)}
+                  className="hidden"
+                />
+              </label>
+            </div>
+            <span className="text-[10px] text-slate-500 text-center">
+              Tự động nén ảnh, quét AI &amp; điền số ngay lập tức
+            </span>
+          </div>
         )}
 
         {st.scanning && (
@@ -1340,7 +1396,11 @@ export default function LandlordUtilitiesPage() {
                       min={0}
                       value={form.oldElectric}
                       onChange={(e) => setForm({ ...form, oldElectric: e.target.value })}
-                      className="w-full mt-1 border border-indigo-200 rounded-xl px-3 py-2 bg-white font-mono font-bold"
+                      className={`w-full mt-1 border rounded-xl px-3 py-2 font-mono font-bold transition-all duration-300 ${
+                        highlightedSlot === "oldElectric"
+                          ? "border-emerald-500 bg-emerald-50 ring-4 ring-emerald-400/60"
+                          : "border-indigo-200 bg-white"
+                      }`}
                     />
                   </div>
                   <div>
@@ -1350,7 +1410,11 @@ export default function LandlordUtilitiesPage() {
                       min={0}
                       value={form.newElectric}
                       onChange={(e) => setForm({ ...form, newElectric: e.target.value })}
-                      className="w-full mt-1 border border-indigo-400 rounded-xl px-3 py-2 bg-white font-mono font-black text-indigo-700"
+                      className={`w-full mt-1 border rounded-xl px-3 py-2 font-mono font-black text-indigo-700 transition-all duration-300 ${
+                        highlightedSlot === "newElectric"
+                          ? "border-emerald-500 bg-emerald-50 ring-4 ring-emerald-400/60"
+                          : "border-indigo-400 bg-white"
+                      }`}
                     />
                   </div>
                   <div>
@@ -1364,6 +1428,12 @@ export default function LandlordUtilitiesPage() {
                     />
                   </div>
                 </div>
+                {form.newElectric !== "" && Number(form.newElectric) < Number(form.oldElectric || 0) && (
+                  <div className="flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                    Chỉ số mới đang nhỏ hơn chỉ số cũ, vui lòng kiểm tra lại ảnh
+                  </div>
+                )}
               </div>
 
               {/* KHỐI NƯỚC: Mặc định khoán 100.000đ/người hoặc chuyển sang đồng hồ (m³) */}
@@ -1481,7 +1551,11 @@ export default function LandlordUtilitiesPage() {
                           min={0}
                           value={form.oldWater}
                           onChange={(e) => setForm({ ...form, oldWater: e.target.value })}
-                          className="w-full mt-1 border border-cyan-200 rounded-xl px-3 py-2 bg-white font-mono font-bold"
+                          className={`w-full mt-1 border rounded-xl px-3 py-2 font-mono font-bold transition-all duration-300 ${
+                            highlightedSlot === "oldWater"
+                              ? "border-emerald-500 bg-emerald-50 ring-4 ring-emerald-400/60"
+                              : "border-cyan-200 bg-white"
+                          }`}
                         />
                       </div>
                       <div>
@@ -1491,7 +1565,11 @@ export default function LandlordUtilitiesPage() {
                           min={0}
                           value={form.newWater}
                           onChange={(e) => setForm({ ...form, newWater: e.target.value })}
-                          className="w-full mt-1 border border-cyan-400 rounded-xl px-3 py-2 bg-white font-mono font-black text-cyan-700"
+                          className={`w-full mt-1 border rounded-xl px-3 py-2 font-mono font-black text-cyan-700 transition-all duration-300 ${
+                            highlightedSlot === "newWater"
+                              ? "border-emerald-500 bg-emerald-50 ring-4 ring-emerald-400/60"
+                              : "border-cyan-400 bg-white"
+                          }`}
                         />
                       </div>
                       <div>
@@ -1505,6 +1583,12 @@ export default function LandlordUtilitiesPage() {
                         />
                       </div>
                     </div>
+                    {form.newWater !== "" && Number(form.newWater) < Number(form.oldWater || 0) && (
+                      <div className="flex items-center gap-2 rounded-xl bg-rose-50 border border-rose-300 px-3 py-2 text-xs font-bold text-rose-700">
+                        <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                        Chỉ số mới đang nhỏ hơn chỉ số cũ, vui lòng kiểm tra lại ảnh
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -2336,6 +2420,7 @@ export default function LandlordUtilitiesPage() {
             const slot = cropModalTarget.slot;
             if (scanRes.reading !== null && scanRes.status !== "error") {
               setForm((prev) => ({ ...prev, [slot]: String(scanRes.reading) }));
+              triggerSlotHighlight(slot);
             }
             const isErr = scanRes.status === "error" || scanRes.reading === null;
             setScanStates((prev) => ({

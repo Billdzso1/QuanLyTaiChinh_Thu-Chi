@@ -285,9 +285,56 @@ export interface MeterScanResult {
   usedVisionAi?: boolean;
   status?: "ok" | "error";
   errorReason?: string;
+  confidence?: string;
   serialNumber?: string | null;
   detectedMeterType?: string;
   displayType?: string;
+}
+
+/**
+ * Nén ảnh bằng Canvas (chiều rộng tối đa ~1024px, chất lượng 0.8) để gửi API cực nhanh.
+ */
+export async function compressMeterImage(
+  file: File,
+  maxWidth = 1024,
+  quality = 0.8
+): Promise<{ blob: Blob; dataUrl: string }> {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const scale = img.width > maxWidth ? maxWidth / img.width : 1;
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement("canvas");
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          URL.revokeObjectURL(objectUrl);
+          resolve({ blob: file, dataUrl: "" });
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(objectUrl);
+        const dataUrl = canvas.toDataURL("image/jpeg", quality);
+        canvas.toBlob(
+          (blob) => resolve({ blob: blob || file, dataUrl }),
+          "image/jpeg",
+          quality
+        );
+      } catch {
+        URL.revokeObjectURL(objectUrl);
+        resolve({ blob: file, dataUrl: "" });
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve({ blob: file, dataUrl: "" });
+    };
+    img.src = objectUrl;
+  });
 }
 
 const SEVEN_SEG_MAP: { digit: string; segs: number[] }[] = [
@@ -660,62 +707,54 @@ export async function scanMeterReadingFromImage(
   onProgress?: (pct: number, status: string) => void,
   cropRect?: MeterCropRect
 ): Promise<MeterScanResult> {
-  onProgress?.(10, cropRect ? "Đang cắt & chuẩn bị vùng số..." : "Đang phân tích hình ảnh đồng hồ...");
+  onProgress?.(15, cropRect ? "Đang cắt & chuẩn bị vùng số..." : "Đang nén ảnh & quét chỉ số...");
 
-  // Thử Vision AI trên server bằng ảnh màu gốc (hoặc vùng cắt màu) để AI nhận diện đúng viền đỏ / nền đen / chữ trắng / serial / độ mờ
+  // Gọi /api/ocr-meter bằng ảnh màu đã nén (~1024px, quality 0.8) hoặc vùng cắt màu
   if (typeof window !== "undefined") {
     try {
-      onProgress?.(25, "Đang đọc chỉ số bằng AI Vision...");
-      const colorForAi = cropRect ? await cropColorMeterImage(file, cropRect) : file;
+      onProgress?.(35, "Đang quét chỉ số...");
+      const colorForAi = cropRect
+        ? await cropColorMeterImage(file, cropRect)
+        : (await compressMeterImage(file, 1024, 0.8)).blob;
       const fd = new FormData();
       fd.append(
         "file",
         colorForAi instanceof File
           ? colorForAi
-          : new File([colorForAi], file.name || "meter.png", { type: "image/png" })
+          : new File([colorForAi], "meter.jpg", { type: "image/jpeg" })
       );
-      fd.append("meterType", meterType);
-      const aiRes = await fetch("/api/landlord/scan-meter", { method: "POST", body: fd });
+      fd.append("type", meterType === "WATER" ? "water" : "electricity");
+      const aiRes = await fetch("/api/ocr-meter", { method: "POST", body: fd });
       if (aiRes.ok) {
         const aiJson = await aiRes.json().catch(() => ({}));
-        if (aiJson.configured) {
-          if (aiJson.status === "error" || aiJson.reading === null || aiJson.reading === undefined) {
-            const reason =
-              aiJson.reason ||
-              "Ảnh bị mờ, lóa hoặc không đọc rõ chỉ số đồng hồ. Vui lòng chụp lại rõ nét hơn.";
-            onProgress?.(100, reason);
-            return {
-              reading: null,
-              status: "error",
-              errorReason: reason,
-              serialNumber: aiJson.serialNumber || null,
-              detectedMeterType: aiJson.detectedMeterType,
-              displayType: aiJson.displayType,
-              rawText: String(aiJson.rawText || ""),
-              candidates: [],
-              usedVisionAi: true,
-            };
-          }
-          if (typeof aiJson.reading === "number" && Number.isFinite(aiJson.reading)) {
+        if (aiJson.configured !== false) {
+          if (aiJson.success && typeof aiJson.value === "number" && Number.isFinite(aiJson.value)) {
             onProgress?.(100, "Đã đọc chỉ số bằng AI Vision");
             return {
-              reading: aiJson.reading,
+              reading: aiJson.value,
               status: "ok",
-              serialNumber: aiJson.serialNumber || null,
-              detectedMeterType: aiJson.detectedMeterType,
-              displayType: aiJson.displayType,
-              rawText: String(aiJson.rawText || aiJson.reading),
-              candidates:
-                Array.isArray(aiJson.candidates) && aiJson.candidates.length > 0
-                  ? aiJson.candidates
-                  : [aiJson.reading],
+              confidence: aiJson.confidence || "high",
+              rawText: String(aiJson.rawText || aiJson.value),
+              candidates: [aiJson.value],
               usedVisionAi: true,
             };
           }
+          const reason =
+            aiJson.error ||
+            "Ảnh mờ hoặc không nhận diện được mặt số, vui lòng chụp lại";
+          onProgress?.(100, reason);
+          return {
+            reading: null,
+            status: "error",
+            errorReason: reason,
+            rawText: String(aiJson.rawText || ""),
+            candidates: [],
+            usedVisionAi: true,
+          };
         }
       }
     } catch {
-      // Fallback sang OCR cục bộ nếu không có mạng / chưa cấu hình AI
+      // Fallback sang OCR cục bộ nếu mất mạng / chưa cấu hình AI
     }
   }
 
