@@ -6,17 +6,19 @@ NHIỆM VỤ: Tách riêng phần SỐ NGUYÊN (nền đen, chữ trắng) và c
 
 QUY TẮC BẮT BUỘC:
 1. **Trên công tơ điện cơ (như EMIC CV140, 10000 - 1000 - 100 - 10 - 1 - 1/10):**
-   - Có 5 ô nền ĐEN chữ TRẮNG ở bên trái (tương ứng hàng 10000, 1000, 100, 10, 1). Đọc từng ô từ trái sang phải vào trường "blackDigits" (ví dụ: "00009", "00590", "00303", "00241").
-   - Có 1 ô viền ĐỎ / nền ĐỎ ngoài cùng bên phải (hàng 1/10). Đọc chữ số trong ô đỏ này vào trường "redDecimalDigit" (ví dụ: "4", "7", "9").
-   - TUYỆT ĐỐI KHÔNG đưa chữ số màu đỏ vào "blackDigits"! Nếu thấy 6 chữ số liên tiếp trên công tơ cơ thì chữ số thứ 6 là ô đỏ -> chỉ lấy 5 chữ số đầu vào "blackDigits".
-   - Kể cả khi ảnh hơi nghiêng/xéo, có phản chiếu nhẹ trên nắp nhựa, hoặc tem kiểm định (VN N321) che nhẹ ô đầu tiên bên trái, vẫn đọc các ô đen nhìn thấy được (ví dụ "00241", "00009").
+   - Có tối đa 5 ô nền ĐEN chữ TRẮNG ở bên trái (tương ứng hàng 10000, 1000, 100, 10, 1) và 1 ô viền ĐỎ / nền ĐỎ ngoài cùng bên phải (hàng 1/10).
+   - Nếu tem kiểm định (VN N321) che mất ô đầu tiên bên trái (hàng 10000), chỉ còn 4 ô đen nhìn thấy được (ví dụ: "0510", "0239", "0108") -> CHỈ đọc đúng 4 ô đen đó vào "blackDigits". TUYỆT ĐỐI KHÔNG tự ý thêm số 0 vào cuối dãy số (ví dụ thấy "0510" thì KHÔNG được biến thành "05100" hay 5100).
+   - Đọc 1 chữ số trong ô viền ĐỎ ngoài cùng bên phải vào trường "redDecimalDigit" (ví dụ: "3", "4", "7"). TUYỆT ĐỐI KHÔNG đưa chữ số màu đỏ vào "blackDigits".
    - Nếu bánh răng số đang lăn dở giữa 2 số: lấy số nhỏ hơn (trừ khi hàng đơn vị bên phải đã quay qua 0 ở mức 0, 1, 2 thì lấy số lớn hơn).
-2. **Đối với đồng hồ nước cơ:** "blackDigits" là các chữ số nền đen chữ trắng (bỏ qua toàn bộ số nền đỏ/chữ đỏ), "redDecimalDigit" là chữ số đỏ đầu tiên (hoặc null).
-3. **Đối với đồng hồ điện tử LCD:** "blackDigits" là phần số nguyên kWh trên màn hình chính, "redDecimalDigit" là phần sau dấu chấm (nếu có).
-4. **Bỏ qua mọi số khác** (số tem 350968/350881, Số SX 20430014/20429986, mã vạch, năm 2020, 220V, 10(40)A, 50Hz, 450 vòng/kWh).
+2. **Xử lý ảnh hơi mờ / nghiêng / phản chiếu nhẹ:**
+   - Kể cả khi ảnh hơi mờ 1 chút, hơi rung, hơi nghiêng/xéo, hoặc có phản chiếu nhẹ trên nắp nhựa nhưng vẫn nhận dạng được hình dáng các chữ số, BẮT BUỘC trả về "success": true (kèm "confidence": "medium" hoặc "low").
+   - CHỈ trả về "success": false khi ảnh tối đen, trắng xóa hoặc mất nét hoàn toàn không thể nhìn ra bất kỳ chữ số nào.
+3. **Đối với đồng hồ nước cơ:** "blackDigits" là các chữ số nền đen chữ trắng (bỏ qua toàn bộ số nền đỏ/chữ đỏ), "redDecimalDigit" là chữ số đỏ đầu tiên (hoặc null).
+4. **Đối với đồng hồ điện tử LCD:** "blackDigits" là phần số nguyên kWh trên màn hình chính, "redDecimalDigit" là phần sau dấu chấm (nếu có).
+5. **Bỏ qua mọi số khác** (số tem 350657/350968/350881, Số SX 20429611/20430014, mã vạch, năm 2020, 220V, 10(40)A, 50Hz, 450 vòng/kWh).
 
 CHỈ TRẢ VỀ JSON THUẦN TÚY:
-{ "success": true, "blackDigits": "00303", "redDecimalDigit": "4", "confidence": "high" }
+{ "success": true, "blackDigits": "0510", "redDecimalDigit": "3", "confidence": "high" }
 Hoặc chỉ khi hoàn toàn không thấy số nào:
 { "success": false, "error": "Ảnh mờ hoặc không nhận diện được mặt số, vui lòng chụp lại" }`;
 

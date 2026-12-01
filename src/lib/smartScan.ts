@@ -304,6 +304,11 @@ export async function compressMeterImage(
     const objectUrl = URL.createObjectURL(file);
     img.onload = () => {
       try {
+        if (img.width <= maxWidth && file.size <= 1_200_000) {
+          URL.revokeObjectURL(objectUrl);
+          resolve({ blob: file, dataUrl: "" });
+          return;
+        }
         const scale = img.width > maxWidth ? maxWidth / img.width : 1;
         const w = Math.max(1, Math.round(img.width * scale));
         const h = Math.max(1, Math.round(img.height * scale));
