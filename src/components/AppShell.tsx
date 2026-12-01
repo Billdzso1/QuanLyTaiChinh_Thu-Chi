@@ -372,7 +372,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       id: "ops",
       label: "Vận hành & Hệ thống",
       icon: <Monitor className="w-4 h-4" />,
-      hrefs: ["/it", "/audit"],
+      hrefs: ["/it", "/audit", "/guide"],
       activeCls: "bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-sm shadow-amber-500/25",
       idleCls: "text-slate-700 hover:bg-amber-50 hover:text-amber-700",
       iconCls: "text-amber-600",
@@ -387,16 +387,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       idleCls: "text-slate-700 hover:bg-rose-50 hover:text-rose-700",
       iconCls: "text-rose-600",
       badgeBg: "bg-rose-50 text-rose-600",
-    },
-    {
-      id: "guide",
-      label: "Hướng dẫn sử dụng",
-      icon: <BookOpen className="w-4 h-4" />,
-      hrefs: ["/guide"],
-      activeCls: "bg-gradient-to-r from-indigo-600 to-cyan-600 text-white shadow-sm shadow-indigo-500/25",
-      idleCls: "text-slate-700 hover:bg-indigo-50 hover:text-indigo-700",
-      iconCls: "text-indigo-600",
-      badgeBg: "bg-indigo-50 text-indigo-600",
     },
   ];
 
