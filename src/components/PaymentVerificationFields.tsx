@@ -26,9 +26,9 @@ const BANK_OPTIONS = [
 ];
 
 const DEFAULT_BANK = {
-  bankCode: "MB",
-  accountNo: "0984843052",
-  accountName: "CONG TY TNHH NDAHOME",
+  bankCode: "TCB",
+  accountNo: "55366",
+  accountName: "CÔNG TY TNHH DỊCH VỤ NDAHOME",
 };
 
 export function PaymentVerificationFields({
@@ -51,7 +51,12 @@ export function PaymentVerificationFields({
       const saved = localStorage.getItem("ndahome_vietqr_bank");
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.bankCode && parsed.accountNo) setBankInfo(parsed);
+        if (parsed.accountNo === "0984843052") {
+          setBankInfo(DEFAULT_BANK);
+          localStorage.setItem("ndahome_vietqr_bank", JSON.stringify(DEFAULT_BANK));
+        } else if (parsed.bankCode && parsed.accountNo) {
+          setBankInfo(parsed);
+        }
       }
     } catch {
       // ignore storage errors

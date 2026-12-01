@@ -151,9 +151,9 @@ export default function LandlordUtilitiesPage() {
   >([]);
   const [showBankConfig, setShowBankConfig] = useState(false);
   const [bankInfo, setBankInfo] = useState<{ bankCode: string; accountNo: string; accountName: string }>({
-    bankCode: "MB",
-    accountNo: "0984843052",
-    accountName: "CHU TRO NDAHOME",
+    bankCode: "TCB",
+    accountNo: "55366",
+    accountName: "CÔNG TY TNHH DỊCH VỤ NDAHOME",
   });
 
   const [previewBill, setPreviewBill] = useState<UtilityBillPrintData | null>(null);
@@ -254,7 +254,20 @@ export default function LandlordUtilitiesPage() {
       setForm((prev) => (prev.roomId ? prev : { ...prev, monthKey: mk }));
       try {
         const savedBank = localStorage.getItem("ndahome_landlord_vietqr_bank");
-        if (savedBank) setBankInfo(JSON.parse(savedBank));
+        if (savedBank) {
+          const parsedBank = JSON.parse(savedBank);
+          if (parsedBank?.accountNo === "0984843052") {
+            const migrated = {
+              bankCode: "TCB",
+              accountNo: "55366",
+              accountName: "CÔNG TY TNHH DỊCH VỤ NDAHOME",
+            };
+            setBankInfo(migrated);
+            localStorage.setItem("ndahome_landlord_vietqr_bank", JSON.stringify(migrated));
+          } else {
+            setBankInfo(parsedBank);
+          }
+        }
         const savedDue = localStorage.getItem("ndahome_landlord_due_day");
         if (savedDue) setDueDay(Number(savedDue) || 5);
       } catch {
@@ -2162,13 +2175,13 @@ export default function LandlordUtilitiesPage() {
         {/* Modal Gửi Phiếu Thu 1 Chạm kèm VietQR động */}
         {sendBillTarget && (() => {
           const addInfo = `TIEN PHONG ${sendBillTarget.monthKey} ${sendBillTarget.roomLabel}`.slice(0, 50);
-          const qrUrl = `https://img.vietqr.io/image/${bankInfo.bankCode || "MB"}-${
-            bankInfo.accountNo || "0984843052"
+          const qrUrl = `https://img.vietqr.io/image/${bankInfo.bankCode || "TCB"}-${
+            bankInfo.accountNo || "55366"
           }-compact2.png?amount=${Math.max(
             0,
             Math.round(sendBillTarget.totalAmount)
           )}&addInfo=${encodeURIComponent(addInfo)}&accountName=${encodeURIComponent(
-            bankInfo.accountName || "CHU TRO NDAHOME"
+            bankInfo.accountName || "CÔNG TY TNHH DỊCH VỤ NDAHOME"
           )}`;
           const eDiff = Math.max(0, sendBillTarget.newElectric - sendBillTarget.oldElectric);
           const wDiff = Math.max(0, sendBillTarget.newWater - sendBillTarget.oldWater);
