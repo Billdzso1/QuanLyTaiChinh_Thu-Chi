@@ -123,6 +123,7 @@ interface SlotScanState {
   candidates: number[];
   isError?: boolean;
   serialNumber?: string | null;
+  usedVisionAi?: boolean;
 }
 
 const INITIAL_SCAN_STATE: Record<MeterSlotKey, SlotScanState> = {
@@ -476,10 +477,11 @@ export default function LandlordUtilitiesPage() {
           scanning: false,
           progress: 100,
           isError: isErr,
+          usedVisionAi: scanRes.usedVisionAi,
           serialNumber: scanRes.serialNumber || null,
           statusText:
             scanRes.reading !== null && scanRes.status !== "error"
-              ? `Đã tự điền chỉ số: ${scanRes.reading}`
+              ? `${scanRes.usedVisionAi ? "AI Vision" : "OCR cơ bản (chưa có GEMINI_API_KEY)"}: ${scanRes.reading}`
               : scanRes.errorReason || "Đã lưu ảnh — bấm 'Khoanh số' trên ảnh để quét chuẩn hoặc chụp lại rõ hơn",
           candidates: scanRes.candidates.slice(0, 4),
         },
@@ -2340,10 +2342,11 @@ export default function LandlordUtilitiesPage() {
                 scanning: false,
                 progress: 100,
                 isError: isErr,
+                usedVisionAi: scanRes.usedVisionAi,
                 serialNumber: scanRes.serialNumber || null,
                 statusText:
                   scanRes.reading !== null && scanRes.status !== "error"
-                    ? `Đã quét vùng chọn: ${scanRes.reading}`
+                    ? `${scanRes.usedVisionAi ? "AI Vision" : "OCR cơ bản (chưa có GEMINI_API_KEY)"}: ${scanRes.reading}`
                     : scanRes.errorReason || "Chưa đọc rõ — hãy khoanh sát lại vùng số hoặc nhập tay",
                 candidates: scanRes.candidates.slice(0, 4),
               },
