@@ -67,31 +67,54 @@ export async function POST(req: Request) {
     const mimeType = file.type || "image/png";
     const prompt = buildMeterOcrPrompt(meterType);
 
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                { inline_data: { mime_type: mimeType, data: base64 } },
-              ],
-            },
+    const geminiModels = [
+      "gemini-3.5-flash",
+      "gemini-3.8-flash",
+      "gemini-3.7-flash",
+      "gemini-3.6-flash",
+      "gemini-flash-latest",
+    ];
+    const requestPayload = JSON.stringify({
+      contents: [
+        {
+          parts: [
+            { text: prompt },
+            { inline_data: { mime_type: mimeType, data: base64 } },
           ],
-          generationConfig: {
-            temperature: 0,
-            maxOutputTokens: 512,
-            responseMimeType: "application/json",
-          },
-        }),
-      }
-    );
+        },
+      ],
+      generationConfig: {
+        temperature: 0,
+        maxOutputTokens: 512,
+        responseMimeType: "application/json",
+      },
+    });
 
-    if (!res.ok) {
-      return NextResponse.json({ configured: true, status: "error", reading: null, reason: "Không kết nối được AI OCR." });
+    let res: Response | null = null;
+    let lastErrStatus = 0;
+    for (const model of geminiModels) {
+      const attempt = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: requestPayload,
+        }
+      );
+      if (attempt.ok) {
+        res = attempt;
+        break;
+      }
+      lastErrStatus = attempt.status;
+    }
+
+    if (!res || !res.ok) {
+      return NextResponse.json({
+        configured: true,
+        status: "error",
+        reading: null,
+        reason: `Không kết nối được AI OCR (HTTP ${lastErrStatus || "network"}).`,
+      });
     }
 
     const data = await res.json();
