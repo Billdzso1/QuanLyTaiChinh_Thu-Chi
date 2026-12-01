@@ -37,6 +37,8 @@ export interface UtilityBillRecord {
   oldWater: number;
   newWater: number;
   waterRate: number;
+  waterBillingType?: "PER_PERSON" | "BY_METER";
+  waterPeople?: number;
   oldWaterImg?: string | null;
   newWaterImg?: string | null;
   serviceFee: number;
@@ -191,18 +193,24 @@ export async function POST(request: Request) {
 
     const oldElectric = Number(body.oldElectric || 0);
     const newElectric = Number(body.newElectric || 0);
-    const electricRate = Number(body.electricRate ?? 3800);
+    const electricRate = Number(body.electricRate ?? 4000);
     const oldWater = Number(body.oldWater || 0);
     const newWater = Number(body.newWater || 0);
-    const waterRate = Number(body.waterRate ?? 20000);
-    const serviceFee = Number(body.serviceFee || 0);
+    const waterBillingType: "PER_PERSON" | "BY_METER" =
+      body.waterBillingType === "BY_METER" ? "BY_METER" : "PER_PERSON";
+    const waterPeople = Math.max(1, Number(body.waterPeople ?? 1));
+    const waterRate = Number(
+      body.waterRate ?? (waterBillingType === "PER_PERSON" ? 100000 : 20000)
+    );
+    const serviceFee = Number(body.serviceFee ?? 200000);
     const roomRent = Number(body.roomRent ?? roomDb?.price ?? 0);
     const pricingMode = body.pricingMode === "TIERED" ? "TIERED" : "FIXED";
 
     const elecDiff = Math.max(0, newElectric - oldElectric);
     const waterDiff = Math.max(0, newWater - oldWater);
     let elecCost = elecDiff * electricRate;
-    let waterCost = waterDiff * waterRate;
+    let waterCost =
+      waterBillingType === "PER_PERSON" ? waterPeople * waterRate : waterDiff * waterRate;
     let elecBreakdown: TierBreakdownLine[] | undefined;
     let waterBreakdown: TierBreakdownLine[] | undefined;
 
@@ -211,11 +219,13 @@ export async function POST(request: Request) {
         (await getKvJson<TieredPricingConfig>("landlord_tiered_pricing")) ||
         DEFAULT_TIERED_PRICING;
       const eRes = calculateTieredCost(elecDiff, tiersCfg.electricTiers, "kWh");
-      const wRes = calculateTieredCost(waterDiff, tiersCfg.waterTiers, "m³");
       elecCost = eRes.total;
-      waterCost = wRes.total;
       elecBreakdown = eRes.breakdown;
-      waterBreakdown = wRes.breakdown;
+      if (waterBillingType === "BY_METER") {
+        const wRes = calculateTieredCost(waterDiff, tiersCfg.waterTiers, "m³");
+        waterCost = wRes.total;
+        waterBreakdown = wRes.breakdown;
+      }
     }
 
     const totalAmount = roomRent + elecCost + waterCost + serviceFee;
@@ -261,6 +271,8 @@ export async function POST(request: Request) {
       oldWater,
       newWater,
       waterRate,
+      waterBillingType,
+      waterPeople,
       oldWaterImg:
         body.oldWaterImg !== undefined
           ? body.oldWaterImg
@@ -328,26 +340,34 @@ export async function POST(request: Request) {
       const roomDb = roomMap.get(roomId);
       const oldElectric = Number(rawItem.oldElectric || 0);
       const newElectric = Number(rawItem.newElectric || 0);
-      const electricRate = Number(rawItem.electricRate ?? 3800);
+      const electricRate = Number(rawItem.electricRate ?? 4000);
       const oldWater = Number(rawItem.oldWater || 0);
       const newWater = Number(rawItem.newWater || 0);
-      const waterRate = Number(rawItem.waterRate ?? 20000);
-      const serviceFee = Number(rawItem.serviceFee || 0);
+      const waterBillingType: "PER_PERSON" | "BY_METER" =
+        rawItem.waterBillingType === "BY_METER" ? "BY_METER" : "PER_PERSON";
+      const waterPeople = Math.max(1, Number(rawItem.waterPeople ?? 1));
+      const waterRate = Number(
+        rawItem.waterRate ?? (waterBillingType === "PER_PERSON" ? 100000 : 20000)
+      );
+      const serviceFee = Number(rawItem.serviceFee ?? 200000);
       const roomRent = Number(rawItem.roomRent ?? roomDb?.price ?? 0);
 
       const elecDiff = Math.max(0, newElectric - oldElectric);
       const waterDiff = Math.max(0, newWater - oldWater);
       let elecCost = elecDiff * electricRate;
-      let waterCost = waterDiff * waterRate;
+      let waterCost =
+        waterBillingType === "PER_PERSON" ? waterPeople * waterRate : waterDiff * waterRate;
       let elecBreakdown: TierBreakdownLine[] | undefined;
       let waterBreakdown: TierBreakdownLine[] | undefined;
       if (pricingMode === "TIERED" && tiersCfg) {
         const eRes = calculateTieredCost(elecDiff, tiersCfg.electricTiers, "kWh");
-        const wRes = calculateTieredCost(waterDiff, tiersCfg.waterTiers, "m³");
         elecCost = eRes.total;
-        waterCost = wRes.total;
         elecBreakdown = eRes.breakdown;
-        waterBreakdown = wRes.breakdown;
+        if (waterBillingType === "BY_METER") {
+          const wRes = calculateTieredCost(waterDiff, tiersCfg.waterTiers, "m³");
+          waterCost = wRes.total;
+          waterBreakdown = wRes.breakdown;
+        }
       }
 
       const totalAmount = roomRent + elecCost + waterCost + serviceFee;
@@ -378,6 +398,8 @@ export async function POST(request: Request) {
         oldWater,
         newWater,
         waterRate,
+        waterBillingType,
+        waterPeople,
         serviceFee,
         totalAmount,
         isPaid: Boolean(existingItem?.isPaid),

@@ -72,6 +72,9 @@ interface UtilityBill {
   oldWater: number;
   newWater: number;
   waterRate: number;
+  waterBillingType?: "PER_PERSON" | "BY_METER";
+  waterPeople?: number;
+  waterCost?: number;
   oldWaterImg?: string | null;
   newWaterImg?: string | null;
   serviceFee: number;
@@ -516,10 +519,17 @@ export default function AllUtilityBillsPage() {
                       </td>
                       <td className="px-4 py-3.5 text-right tabular-nums">
                         <div className="font-semibold text-slate-900">
-                          {u.oldWater} → {u.newWater} ({Math.max(0, u.newWater - u.oldWater)} m³)
+                          {u.waterBillingType === "PER_PERSON"
+                            ? `${u.waterPeople ?? 1} người × ${formatVND(u.waterRate)}`
+                            : `${u.oldWater} → ${u.newWater} (${Math.max(0, u.newWater - u.oldWater)} m³)`}
                         </div>
                         <div className="text-[11px] text-cyan-700 font-bold">
-                          {formatVND(Math.max(0, u.newWater - u.oldWater) * u.waterRate)}
+                          {formatVND(
+                            u.waterCost ??
+                              (u.waterBillingType === "PER_PERSON"
+                                ? (u.waterPeople ?? 1) * u.waterRate
+                                : Math.max(0, u.newWater - u.oldWater) * u.waterRate)
+                          )}
                         </div>
                       </td>
                       <td className="px-4 py-3.5 text-center">

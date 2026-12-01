@@ -23,6 +23,8 @@ export interface UtilityBillPrintData {
   oldWater: number;
   newWater: number;
   waterRate: number;
+  waterBillingType?: "PER_PERSON" | "BY_METER";
+  waterPeople?: number;
   oldWaterImg?: string | null;
   newWaterImg?: string | null;
   serviceFee: number;
@@ -64,7 +66,12 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
   const elecDiff = Math.max(0, data.newElectric - data.oldElectric);
   const elecCost = data.elecCost !== undefined ? data.elecCost : elecDiff * data.electricRate;
   const waterDiff = Math.max(0, data.newWater - data.oldWater);
-  const waterCost = data.waterCost !== undefined ? data.waterCost : waterDiff * data.waterRate;
+  const waterCost =
+    data.waterCost !== undefined
+      ? data.waterCost
+      : data.waterBillingType === "PER_PERSON"
+        ? (data.waterPeople ?? 1) * data.waterRate
+        : waterDiff * data.waterRate;
 
   const bankCode = data.bankCode || "MB";
   const accountNo = data.accountNo || "0984843052";
@@ -188,11 +195,15 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
         <tr>
           <td>3. Tiền nước sinh hoạt</td>
           <td>
-            Chỉ số cũ: <strong>${data.oldWater}</strong> → Chỉ số mới: <strong>${data.newWater}</strong> (${waterDiff} m³${
-              data.pricingMode === "TIERED" ? " • Bậc thang" : ` × ${formatVND(data.waterRate)}/m³`
-            })
             ${
-              data.pricingMode === "TIERED" && data.waterBreakdown && data.waterBreakdown.length > 0
+              data.waterBillingType === "PER_PERSON"
+                ? `Khoán theo người: <strong>${data.waterPeople ?? 1} người</strong> × ${formatVND(data.waterRate)}/người`
+                : `Chỉ số cũ: <strong>${data.oldWater}</strong> → Chỉ số mới: <strong>${data.newWater}</strong> (${waterDiff} m³${
+                    data.pricingMode === "TIERED" ? " • Bậc thang" : ` × ${formatVND(data.waterRate)}/m³`
+                  })`
+            }
+            ${
+              data.waterBillingType !== "PER_PERSON" && data.pricingMode === "TIERED" && data.waterBreakdown && data.waterBreakdown.length > 0
                 ? `<div style="font-size:11px; color:#475569; margin-top:4px;">${data.waterBreakdown
                     .filter((b) => b.units > 0)
                     .map((b) => `Bậc ${b.tier} (${b.units} m³ × ${formatVND(b.unitPrice)}) = ${formatVND(b.amount)}`)

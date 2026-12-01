@@ -94,6 +94,8 @@ interface UtilityBill {
   oldWater: number;
   newWater: number;
   waterRate: number;
+  waterBillingType?: "PER_PERSON" | "BY_METER";
+  waterPeople?: number;
   oldWaterImg?: string | null;
   newWaterImg?: string | null;
   serviceFee: number;
@@ -169,7 +171,17 @@ export default function LandlordUtilitiesPage() {
   const [tieredPricing, setTieredPricing] = useState<TieredPricingConfig>(DEFAULT_TIERED_PRICING);
   const [bulkPropertyId, setBulkPropertyId] = useState("");
   const [bulkRows, setBulkRows] = useState<
-    Record<string, { oldElectric: string; newElectric: string; oldWater: string; newWater: string; serviceFee: string }>
+    Record<
+      string,
+      {
+        oldElectric: string;
+        newElectric: string;
+        oldWater: string;
+        newWater: string;
+        waterPeople?: string;
+        serviceFee: string;
+      }
+    >
   >({});
   const [savingBulk, setSavingBulk] = useState(false);
   const [paymentFilter, setPaymentFilter] = useState<"ALL" | "UNPAID" | "OVERDUE" | "PAID">("ALL");
@@ -184,15 +196,17 @@ export default function LandlordUtilitiesPage() {
     monthKey: "2026-11",
     oldElectric: "0",
     newElectric: "0",
-    electricRate: "3800",
+    electricRate: "4000",
     oldElectricImg: "",
     newElectricImg: "",
     oldWater: "0",
     newWater: "0",
-    waterRate: "20000",
+    waterBillingType: "PER_PERSON" as "PER_PERSON" | "BY_METER",
+    waterPeople: "1",
+    waterRate: "100000",
     oldWaterImg: "",
     newWaterImg: "",
-    serviceFee: "150000",
+    serviceFee: "200000",
     note: "",
   });
 
@@ -282,6 +296,8 @@ export default function LandlordUtilitiesPage() {
               newElectricImg: matched.newElectricImg || "",
               oldWater: String(matched.oldWater),
               newWater: String(matched.newWater),
+              waterBillingType: matched.waterBillingType || (matched.newWater > matched.oldWater ? "BY_METER" : "PER_PERSON"),
+              waterPeople: String(matched.waterPeople ?? 1),
               waterRate: String(matched.waterRate),
               oldWaterImg: matched.oldWaterImg || "",
               newWaterImg: matched.newWaterImg || "",
@@ -293,9 +309,11 @@ export default function LandlordUtilitiesPage() {
               ...prev,
               roomId: qRoomId,
               monthKey: qMonth || prev.monthKey,
-              electricRate: rate ? String(rate.electricRate) : prev.electricRate,
-              waterRate: rate ? String(rate.waterRate) : prev.waterRate,
-              serviceFee: rate ? String(rate.serviceFee) : prev.serviceFee,
+              electricRate: rate ? String(rate.electricRate) : "4000",
+              waterBillingType: "PER_PERSON",
+              waterPeople: "1",
+              waterRate: "100000",
+              serviceFee: rate ? String(rate.serviceFee) : "200000",
             }));
           }
         }
@@ -332,6 +350,8 @@ export default function LandlordUtilitiesPage() {
         newElectricImg: exactMonthBill.newElectricImg || "",
         oldWater: String(exactMonthBill.oldWater),
         newWater: String(exactMonthBill.newWater),
+        waterBillingType: exactMonthBill.waterBillingType || (exactMonthBill.newWater > exactMonthBill.oldWater ? "BY_METER" : "PER_PERSON"),
+        waterPeople: String(exactMonthBill.waterPeople ?? 1),
         waterRate: String(exactMonthBill.waterRate),
         oldWaterImg: exactMonthBill.oldWaterImg || "",
         newWaterImg: exactMonthBill.newWaterImg || "",
@@ -349,11 +369,13 @@ export default function LandlordUtilitiesPage() {
         newElectricImg: "",
         oldWater: latestPrev ? String(latestPrev.newWater) : "0",
         newWater: latestPrev ? String(latestPrev.newWater) : "0",
+        waterBillingType: "PER_PERSON",
+        waterPeople: "1",
+        waterRate: "100000",
         oldWaterImg: latestPrev?.newWaterImg || "",
         newWaterImg: "",
-        electricRate: rate ? String(rate.electricRate) : prev.electricRate,
-        waterRate: rate ? String(rate.waterRate) : prev.waterRate,
-        serviceFee: rate ? String(rate.serviceFee) : prev.serviceFee,
+        electricRate: rate ? String(rate.electricRate) : "4000",
+        serviceFee: rate ? String(rate.serviceFee) : "200000",
         note: "",
       }));
     }
@@ -585,8 +607,13 @@ export default function LandlordUtilitiesPage() {
   const waterTierCalc = calculateTieredCost(waterDiff, tieredPricing.waterTiers, "m³");
   const previewElec =
     pricingMode === "TIERED" ? elecTierCalc.total : elecDiff * Number(form.electricRate || 0);
+  const waterPeopleNum = Math.max(1, Number(form.waterPeople || 1));
   const previewWater =
-    pricingMode === "TIERED" ? waterTierCalc.total : waterDiff * Number(form.waterRate || 0);
+    form.waterBillingType === "PER_PERSON"
+      ? waterPeopleNum * Number(form.waterRate || 100000)
+      : pricingMode === "TIERED"
+        ? waterTierCalc.total
+        : waterDiff * Number(form.waterRate || 0);
   const previewService = Number(form.serviceFee || 0);
   const previewTotal = (selectedRoom?.price || 0) + previewElec + previewWater + previewService;
 
@@ -625,16 +652,19 @@ export default function LandlordUtilitiesPage() {
         const newE = row ? Number(row.newElectric || 0) : oldE;
         const oldW = row ? Number(row.oldWater || 0) : prev ? prev.newWater : 0;
         const newW = row ? Number(row.newWater || 0) : oldW;
-        const svc = row ? Number(row.serviceFee || 0) : rate?.serviceFee ?? 150000;
+        const svc = row ? Number(row.serviceFee || 0) : rate?.serviceFee ?? 200000;
+        const people = row ? Math.max(1, Number(row.waterPeople || 1)) : 1;
         return {
           roomId: r.id,
           monthKey: form.monthKey,
           oldElectric: oldE,
           newElectric: newE,
-          electricRate: rate?.electricRate ?? 3800,
+          electricRate: rate?.electricRate ?? 4000,
           oldWater: oldW,
           newWater: newW,
-          waterRate: rate?.waterRate ?? 20000,
+          waterBillingType: "PER_PERSON",
+          waterPeople: people,
+          waterRate: 100000,
           serviceFee: svc,
           roomRent: r.price,
         };
@@ -1270,79 +1300,147 @@ export default function LandlordUtilitiesPage() {
                 </div>
               </div>
 
-              {/* KHỐI NƯỚC: Scan 2 ô Trái (Số cũ) - Phải (Số mới) + Tự điền */}
+              {/* KHỐI NƯỚC: Mặc định khoán 100.000đ/người hoặc chuyển sang đồng hồ (m³) */}
               <div className="sm:col-span-2 p-4 rounded-2xl bg-gradient-to-br from-cyan-50/70 via-white to-sky-50/60 border border-cyan-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="font-extrabold text-sm text-sky-950 flex items-center gap-1.5">
-                    <Droplets className="w-4 h-4 text-cyan-600" /> Chỉ số Nước (m³) — Tiêu thụ: {waterDiff} m³ ({formatVND(previewWater)})
+                    <Droplets className="w-4 h-4 text-cyan-600" />
+                    {form.waterBillingType === "PER_PERSON"
+                      ? `Tiền Nước khoán theo người — ${waterPeopleNum} người (${formatVND(previewWater)})`
+                      : `Chỉ số Nước (m³) — Tiêu thụ: ${waterDiff} m³ (${formatVND(previewWater)})`}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowWaterScanBoxes((v) => !v)}
-                    className="px-3 py-1 rounded-lg bg-cyan-600 hover:bg-cyan-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                  >
-                    <ScanLine className="w-3.5 h-3.5" />
-                    {showWaterScanBoxes ? "Ẩn khung ảnh đồng hồ Nước" : "Scan đồng hồ Nước (2 ô Cũ – Mới)"}
-                  </button>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          waterBillingType: "PER_PERSON",
+                          waterRate: f.waterBillingType === "BY_METER" ? "100000" : f.waterRate,
+                        }))
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        form.waterBillingType === "PER_PERSON"
+                          ? "bg-cyan-600 text-white"
+                          : "bg-white border border-cyan-200 text-cyan-800"
+                      }`}
+                    >
+                      Theo người (100k/người)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setForm((f) => ({
+                          ...f,
+                          waterBillingType: "BY_METER",
+                          waterRate: f.waterBillingType === "PER_PERSON" ? "20000" : f.waterRate,
+                        }))
+                      }
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
+                        form.waterBillingType === "BY_METER"
+                          ? "bg-cyan-600 text-white"
+                          : "bg-white border border-cyan-200 text-cyan-800"
+                      }`}
+                    >
+                      Theo đồng hồ (m³)
+                    </button>
+                    {form.waterBillingType === "BY_METER" && (
+                      <button
+                        type="button"
+                        onClick={() => setShowWaterScanBoxes((v) => !v)}
+                        className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <ScanLine className="w-3.5 h-3.5" />
+                        {showWaterScanBoxes ? "Ẩn ảnh Nước" : "Scan đồng hồ Nước"}
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                {showWaterScanBoxes && (
+                {form.waterBillingType === "PER_PERSON" ? (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {renderMeterScanSlot({
-                      slot: "oldWater",
-                      meterType: "WATER",
-                      sideLabel: "Ô Trái: Đồng hồ Nước — CHỈ SỐ CŨ",
-                      readingValue: form.oldWater,
-                      imgUrl: form.oldWaterImg,
-                      unit: "m³",
-                      accent: "cyan",
-                      onClearImage: () => setForm((f) => ({ ...f, oldWaterImg: "" })),
-                    })}
-                    {renderMeterScanSlot({
-                      slot: "newWater",
-                      meterType: "WATER",
-                      sideLabel: "Ô Phải: Đồng hồ Nước — CHỈ SỐ MỚI",
-                      readingValue: form.newWater,
-                      imgUrl: form.newWaterImg,
-                      unit: "m³",
-                      accent: "cyan",
-                      onClearImage: () => setForm((f) => ({ ...f, newWaterImg: "" })),
-                    })}
+                    <div>
+                      <span className="text-[11px] font-semibold text-slate-600">Số người ở trong phòng</span>
+                      <input
+                        type="number"
+                        min={1}
+                        value={form.waterPeople}
+                        onChange={(e) => setForm({ ...form, waterPeople: e.target.value })}
+                        className="w-full mt-1 border border-cyan-400 rounded-xl px-3 py-2 bg-white font-mono font-black text-cyan-700"
+                      />
+                    </div>
+                    <div>
+                      <span className="text-[11px] font-semibold text-slate-600">Đơn giá Nước mặc định (đ/người)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        value={form.waterRate}
+                        onChange={(e) => setForm({ ...form, waterRate: e.target.value })}
+                        className="w-full mt-1 border border-cyan-200 rounded-xl px-3 py-2 bg-white font-semibold"
+                      />
+                    </div>
                   </div>
-                )}
+                ) : (
+                  <>
+                    {showWaterScanBoxes && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {renderMeterScanSlot({
+                          slot: "oldWater",
+                          meterType: "WATER",
+                          sideLabel: "Ô Trái: Đồng hồ Nước — CHỈ SỐ CŨ",
+                          readingValue: form.oldWater,
+                          imgUrl: form.oldWaterImg,
+                          unit: "m³",
+                          accent: "cyan",
+                          onClearImage: () => setForm((f) => ({ ...f, oldWaterImg: "" })),
+                        })}
+                        {renderMeterScanSlot({
+                          slot: "newWater",
+                          meterType: "WATER",
+                          sideLabel: "Ô Phải: Đồng hồ Nước — CHỈ SỐ MỚI",
+                          readingValue: form.newWater,
+                          imgUrl: form.newWaterImg,
+                          unit: "m³",
+                          accent: "cyan",
+                          onClearImage: () => setForm((f) => ({ ...f, newWaterImg: "" })),
+                        })}
+                      </div>
+                    )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <span className="text-[11px] font-semibold text-slate-600">Chỉ số Nước CŨ (m³)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={form.oldWater}
-                      onChange={(e) => setForm({ ...form, oldWater: e.target.value })}
-                      className="w-full mt-1 border border-cyan-200 rounded-xl px-3 py-2 bg-white font-mono font-bold"
-                    />
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-semibold text-slate-600">Chỉ số Nước MỚI (m³)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={form.newWater}
-                      onChange={(e) => setForm({ ...form, newWater: e.target.value })}
-                      className="w-full mt-1 border border-cyan-400 rounded-xl px-3 py-2 bg-white font-mono font-black text-cyan-700"
-                    />
-                  </div>
-                  <div>
-                    <span className="text-[11px] font-semibold text-slate-600">Đơn giá Nước (đ/m³)</span>
-                    <input
-                      type="number"
-                      min={0}
-                      value={form.waterRate}
-                      onChange={(e) => setForm({ ...form, waterRate: e.target.value })}
-                      className="w-full mt-1 border border-cyan-200 rounded-xl px-3 py-2 bg-white font-semibold"
-                    />
-                  </div>
-                </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <span className="text-[11px] font-semibold text-slate-600">Chỉ số Nước CŨ (m³)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={form.oldWater}
+                          onChange={(e) => setForm({ ...form, oldWater: e.target.value })}
+                          className="w-full mt-1 border border-cyan-200 rounded-xl px-3 py-2 bg-white font-mono font-bold"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-semibold text-slate-600">Chỉ số Nước MỚI (m³)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={form.newWater}
+                          onChange={(e) => setForm({ ...form, newWater: e.target.value })}
+                          className="w-full mt-1 border border-cyan-400 rounded-xl px-3 py-2 bg-white font-mono font-black text-cyan-700"
+                        />
+                      </div>
+                      <div>
+                        <span className="text-[11px] font-semibold text-slate-600">Đơn giá Nước (đ/m³)</span>
+                        <input
+                          type="number"
+                          min={0}
+                          value={form.waterRate}
+                          onChange={(e) => setForm({ ...form, waterRate: e.target.value })}
+                          className="w-full mt-1 border border-cyan-200 rounded-xl px-3 py-2 bg-white font-semibold"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="sm:col-span-2">
@@ -1395,7 +1493,10 @@ export default function LandlordUtilitiesPage() {
                 </div>
                 <div className="flex justify-between items-center text-slate-300">
                   <span className="inline-flex items-center gap-1.5">
-                    <Droplets className="w-3.5 h-3.5 text-sky-300" /> Nước ({form.oldWater} → {form.newWater}: {waterDiff} m³)
+                    <Droplets className="w-3.5 h-3.5 text-sky-300" />{" "}
+                    {form.waterBillingType === "PER_PERSON"
+                      ? `Nước (${waterPeopleNum} người × ${formatVND(Number(form.waterRate || 100000))})`
+                      : `Nước (${form.oldWater} → ${form.newWater}: ${waterDiff} m³)`}
                   </span>
                   <span className="font-bold text-sky-300 tabular-nums">{formatVND(previewWater)}</span>
                 </div>
@@ -1565,7 +1666,7 @@ export default function LandlordUtilitiesPage() {
                     <th className="px-3 py-2.5 text-left">Phòng</th>
                     <th className="px-3 py-2.5 text-right">Tiền phòng</th>
                     <th className="px-3 py-2.5 text-center">Điện Cũ → Mới</th>
-                    <th className="px-3 py-2.5 text-center">Nước Cũ → Mới</th>
+                    <th className="px-3 py-2.5 text-center">Nước (Số người × 100k)</th>
                     <th className="px-3 py-2.5 text-center">Phí DV</th>
                     <th className="px-3 py-2.5 text-right">Tạm tính</th>
                   </tr>
@@ -1581,18 +1682,16 @@ export default function LandlordUtilitiesPage() {
                       newElectric: String(prev ? prev.newElectric : 0),
                       oldWater: String(prev ? prev.newWater : 0),
                       newWater: String(prev ? prev.newWater : 0),
-                      serviceFee: String(rate?.serviceFee ?? 150000),
+                      waterPeople: "1",
+                      serviceFee: String(rate?.serviceFee ?? 200000),
                     };
                     const eDiff = Math.max(0, Number(row.newElectric || 0) - Number(row.oldElectric || 0));
-                    const wDiff = Math.max(0, Number(row.newWater || 0) - Number(row.oldWater || 0));
+                    const people = Math.max(1, Number(row.waterPeople || 1));
                     const eCost =
                       pricingMode === "TIERED"
                         ? calculateTieredCost(eDiff, tieredPricing.electricTiers, "kWh").total
-                        : eDiff * (rate?.electricRate ?? 3800);
-                    const wCost =
-                      pricingMode === "TIERED"
-                        ? calculateTieredCost(wDiff, tieredPricing.waterTiers, "m³").total
-                        : wDiff * (rate?.waterRate ?? 20000);
+                        : eDiff * (rate?.electricRate ?? 4000);
+                    const wCost = people * 100000;
                     const rowTotal = r.price + eCost + wCost + Number(row.serviceFee || 0);
 
                     return (
@@ -1637,29 +1736,17 @@ export default function LandlordUtilitiesPage() {
                           <div className="flex items-center justify-center gap-1">
                             <input
                               type="number"
-                              min={0}
-                              value={row.oldWater}
+                              min={1}
+                              value={row.waterPeople ?? "1"}
                               onChange={(e) =>
                                 setBulkRows((prevMap) => ({
                                   ...prevMap,
-                                  [r.id]: { ...row, oldWater: e.target.value },
+                                  [r.id]: { ...row, waterPeople: e.target.value },
                                 }))
                               }
-                              className="w-16 px-2 py-1 border border-slate-300 rounded-lg text-center"
+                              className="w-14 px-2 py-1 border border-sky-400 rounded-lg text-center font-bold bg-sky-50/40"
                             />
-                            <span>→</span>
-                            <input
-                              type="number"
-                              min={0}
-                              value={row.newWater}
-                              onChange={(e) =>
-                                setBulkRows((prevMap) => ({
-                                  ...prevMap,
-                                  [r.id]: { ...row, newWater: e.target.value },
-                                }))
-                              }
-                              className="w-16 px-2 py-1 border border-sky-400 rounded-lg text-center font-bold bg-sky-50/40"
-                            />
+                            <span className="text-[11px] text-slate-600">người ({formatVND(wCost)})</span>
                           </div>
                         </td>
                         <td className="px-3 py-2.5 text-center">

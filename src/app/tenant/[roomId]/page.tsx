@@ -44,6 +44,8 @@ interface TenantBill {
   oldWater: number;
   newWater: number;
   waterRate: number;
+  waterBillingType?: "PER_PERSON" | "BY_METER";
+  waterPeople?: number;
   oldWaterImg?: string | null;
   newWaterImg?: string | null;
   serviceFee: number;
@@ -665,10 +667,18 @@ function TenantPortalInner() {
                         </div>
                         <div className="bg-sky-50 rounded-2xl p-3 border border-sky-200">
                           <div className="text-sky-800 font-bold flex items-center gap-1">
-                            <Droplets className="w-3.5 h-3.5 text-sky-500" /> Nước ({b.oldWater}→{b.newWater})
+                            <Droplets className="w-3.5 h-3.5 text-sky-500" />{" "}
+                            {b.waterBillingType === "PER_PERSON"
+                              ? `Nước (${b.waterPeople ?? 1} người)`
+                              : `Nước (${b.oldWater}→${b.newWater})`}
                           </div>
                           <div className="font-extrabold text-sky-900 mt-0.5">
-                            {formatVND(b.waterCost ?? Math.max(0, b.newWater - b.oldWater) * b.waterRate)}
+                            {formatVND(
+                              b.waterCost ??
+                                (b.waterBillingType === "PER_PERSON"
+                                  ? (b.waterPeople ?? 1) * b.waterRate
+                                  : Math.max(0, b.newWater - b.oldWater) * b.waterRate)
+                            )}
                           </div>
                         </div>
                         <div className="bg-violet-50/70 rounded-2xl p-3 border border-violet-200">
