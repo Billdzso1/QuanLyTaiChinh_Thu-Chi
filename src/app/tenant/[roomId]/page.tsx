@@ -327,39 +327,67 @@ function TenantPortalInner() {
               e.preventDefault();
               fetchPortal(phoneInput.trim());
             }}
-            className="bg-white/95 backdrop-blur-md rounded-3xl border border-indigo-200 p-7 shadow-xl shadow-indigo-500/10 space-y-5 text-center"
+            className="relative overflow-hidden bg-white/95 backdrop-blur-md rounded-3xl border border-indigo-200 shadow-2xl shadow-indigo-500/15 text-center"
           >
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-indigo-600 to-cyan-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-indigo-500/25">
-              <Lock className="w-7 h-7" />
-            </div>
-            <div className="space-y-1.5">
-              <h2 className="text-lg font-extrabold text-slate-900">Xác thực Số điện thoại đăng ký thuê nhà</h2>
-              <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
-                Mã QR được bảo mật riêng tư. Chỉ đúng{" "}
-                <strong className="text-indigo-700">Số điện thoại đã đăng ký hợp đồng thuê phòng này</strong> mới mở được
-                thông tin hợp đồng &amp; hóa đơn.
-              </p>
-            </div>
-            {authError && (
-              <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold max-w-md mx-auto">
-                {authError}
+            <div className="h-2 w-full bg-gradient-to-r from-indigo-600 via-violet-500 to-cyan-500" />
+            <div className="p-6 sm:p-8 space-y-5">
+              <div className="relative w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-600 via-violet-600 to-cyan-500 text-white flex items-center justify-center mx-auto shadow-lg shadow-indigo-500/30">
+                <Lock className="w-8 h-8" />
+                <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-emerald-500 text-white flex items-center justify-center ring-2 ring-white">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                </span>
               </div>
-            )}
-            <div className="space-y-3">
-              <input
-                required
-                type="tel"
-                value={phoneInput}
-                onChange={(e) => setPhoneInput(e.target.value)}
-                placeholder="Nhập SĐT đăng ký (VD: 0987654310)"
-                className="w-full max-w-xs mx-auto block text-center text-sm font-mono font-bold border-2 border-indigo-200 focus:border-indigo-500 rounded-2xl px-4 py-3 bg-indigo-50/40 focus:bg-white focus:outline-none transition"
-              />
-              <button
-                type="submit"
-                className="px-7 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 hover:opacity-95 text-white text-sm font-extrabold shadow-lg shadow-indigo-500/25 cursor-pointer transition"
-              >
-                Mở Hồ Sơ Phòng
-              </button>
+
+              <div className="space-y-2">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-50 border border-indigo-200 text-indigo-700 text-[11px] font-extrabold">
+                  🔒 Xác thực 2 lớp bằng Số điện thoại
+                </span>
+                <h2 className="text-xl font-black text-slate-900">
+                  Mở Hồ sơ &amp; Hóa đơn Phòng Trọ
+                </h2>
+                <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
+                  Mã QR được bảo mật riêng tư 100%. Chỉ đúng{" "}
+                  <strong className="text-indigo-700">Số điện thoại khách thuê đã đăng ký hợp đồng phòng này</strong> mới mở được thông tin chi tiết.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 max-w-lg mx-auto text-[11px] font-bold">
+                <div className="rounded-2xl bg-indigo-50/80 border border-indigo-200 px-3 py-2 text-indigo-800 flex items-center justify-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-indigo-600" /> Hợp đồng &amp; Link XN
+                </div>
+                <div className="rounded-2xl bg-amber-50/80 border border-amber-200 px-3 py-2 text-amber-900 flex items-center justify-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-amber-500" /> Hóa đơn Điện – Nước
+                </div>
+                <div className="rounded-2xl bg-rose-50/80 border border-rose-200 px-3 py-2 text-rose-800 flex items-center justify-center gap-1.5">
+                  <Wrench className="w-3.5 h-3.5 text-rose-500" /> Báo sự cố 24/7
+                </div>
+              </div>
+
+              {authError && (
+                <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold max-w-md mx-auto">
+                  ⚠️ {authError}
+                </div>
+              )}
+
+              <div className="space-y-3 max-w-sm mx-auto">
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-indigo-500 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    required
+                    type="tel"
+                    value={phoneInput}
+                    onChange={(e) => setPhoneInput(e.target.value)}
+                    placeholder="Nhập SĐT đăng ký (VD: 0987654310)"
+                    className="w-full text-center text-sm font-mono font-bold border-2 border-indigo-200 focus:border-indigo-500 rounded-2xl pl-10 pr-4 py-3.5 bg-indigo-50/40 focus:bg-white focus:outline-none transition shadow-2xs"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="w-full px-7 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-violet-600 to-fuchsia-600 hover:opacity-95 text-white text-sm font-extrabold shadow-lg shadow-indigo-500/25 cursor-pointer transition"
+                >
+                  Xác thực &amp; Mở Hồ Sơ Phòng →
+                </button>
+              </div>
             </div>
           </form>
         ) : (
