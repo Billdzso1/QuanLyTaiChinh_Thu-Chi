@@ -112,32 +112,33 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
   <style>
     @page { size: A4 portrait; margin: 11mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 0; padding: 0; font-size: 12.5px; line-height: 1.45; background: #fff; }
-    .sheet { border: 2px solid #1e1b4b; border-radius: 14px; padding: 20px 22px; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid #4f46e5; padding-bottom: 12px; margin-bottom: 14px; }
-    .title { font-size: 18px; font-weight: 800; text-transform: uppercase; margin: 0; color: #1e1b4b; letter-spacing: 0.2px; }
-    .sub { font-size: 12px; color: #475569; margin-top: 3px; }
-    .badge { background: ${data.isPaid ? "#dcfce7" : "#fef3c7"}; color: ${data.isPaid ? "#166534" : "#92400e"}; border: 1px solid ${data.isPaid ? "#86efac" : "#fcd34d"}; padding: 5px 12px; border-radius: 999px; font-weight: 800; font-size: 11px; white-space: nowrap; }
+    body { font-family: "Segoe UI", Arial, sans-serif; color: #3b2a1a; margin: 0; padding: 0; font-size: 12.5px; line-height: 1.45; background: #fff; }
+    .sheet { border: 2px solid #9a7b56; border-radius: 14px; padding: 20px 22px; background: #fcf7ee; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid #c2a37a; padding-bottom: 12px; margin-bottom: 14px; }
+    .title { font-size: 18px; font-weight: 800; text-transform: uppercase; margin: 0; color: #4a331d; letter-spacing: 0.2px; }
+    .sub { font-size: 12px; color: #755b40; margin-top: 3px; }
+    .badge { background: ${data.isPaid ? "#dcfce7" : "#f3e3c9"}; color: ${data.isPaid ? "#166534" : "#7c4a15"}; border: 1px solid ${data.isPaid ? "#86efac" : "#d4b07f"}; padding: 5px 12px; border-radius: 999px; font-weight: 800; font-size: 11px; white-space: nowrap; }
     .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
-    .info-card { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; }
-    .info-card-title { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #4338ca; margin-bottom: 4px; letter-spacing: 0.3px; }
-    .info-row { font-size: 12px; color: #334155; margin-top: 2px; }
+    .info-card { background: #f5ebd9; border: 1px solid #dcc7a8; border-radius: 10px; padding: 10px 12px; }
+    .info-card-title { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #7c562c; margin-bottom: 4px; letter-spacing: 0.3px; }
+    .info-row { font-size: 12px; color: #4a3622; margin-top: 2px; }
     table { width: 100%; border-collapse: collapse; margin: 12px 0; }
-    th, td { border: 1px solid #cbd5e1; padding: 8px 11px; text-align: left; }
-    th { background: #1e1b4b; font-size: 11.5px; color: #e0f2fe; font-weight: 700; }
+    th, td { border: 1px solid #d9c5a7; padding: 8px 11px; text-align: left; }
+    td { background: #fffdf8; }
+    th { background: #e6d4b8; font-size: 11.5px; color: #3d2914; font-weight: 800; }
     .right { text-align: right; font-weight: 700; }
-    .total-row td { background: #eef2ff; font-size: 14.5px; font-weight: 800; color: #312e81; border-top: 2px solid #4f46e5; }
-    .meters-section { margin-top: 14px; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px; background: #f8fafc; }
-    .meters-heading { font-size: 12px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 8px; }
+    .total-row td { background: #efe0c6; font-size: 14.5px; font-weight: 800; color: #4a3015; border-top: 2px solid #9a7b56; }
+    .meters-section { margin-top: 14px; border: 1px solid #dcc7a8; border-radius: 12px; padding: 12px; background: #f5ebd9; }
+    .meters-heading { font-size: 12px; font-weight: 800; color: #4a331d; text-transform: uppercase; margin-bottom: 8px; }
     .meter-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
     .meter-pair:last-child { margin-bottom: 0; }
-    .meter-box { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px; text-align: center; }
-    .meter-caption { font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 6px; }
-    .meter-img-wrap { width: 100%; height: 200px; display: flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px solid #e2e8f0; background: #f8fafc; }
+    .meter-box { background: #fffdf8; border: 1px solid #dcc7a8; border-radius: 10px; padding: 8px; text-align: center; }
+    .meter-caption { font-size: 11px; font-weight: 700; color: #4a3622; margin-bottom: 6px; }
+    .meter-img-wrap { width: 100%; height: 200px; display: flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px solid #e7d8c1; background: #faf3e6; }
     .meter-img { display: block; width: auto; height: auto; max-width: 100%; max-height: 196px; }
-    .meter-empty { width: 100%; height: 135px; display: flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px dashed #cbd5e1; background: #f8fafc; color: #94a3b8; font-size: 11px; }
-    .qr-box { display: flex; align-items: center; gap: 16px; border: 1.5px solid #0284c7; background: #f0f9ff; border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
-    .qr-img { width: 116px; height: 116px; background: #fff; border-radius: 8px; padding: 4px; border: 1px solid #bae6fd; object-fit: contain; }
+    .meter-empty { width: 100%; height: 135px; display: flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px dashed #cbb38f; background: #faf3e6; color: #8c7355; font-size: 11px; }
+    .qr-box { display: flex; align-items: center; gap: 16px; border: 1.5px solid #b59163; background: #f5ebd9; border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
+    .qr-img { width: 116px; height: 116px; background: #fff; border-radius: 8px; padding: 4px; border: 1px solid #d9c5a7; object-fit: contain; }
   </style>
 </head>
 <body>
@@ -247,7 +248,7 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
       </tbody>
     </table>
 
-    ${data.note ? `<div style="margin:8px 0; padding:8px 12px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; font-size:12px;"><strong>Ghi chú:</strong> ${esc(data.note)}</div>` : ""}
+    ${data.note ? `<div style="margin:8px 0; padding:8px 12px; background:#f7eddc; border:1px solid #d9c09b; border-radius:8px; font-size:12px; color:#4a331d;"><strong>Ghi chú:</strong> ${esc(data.note)}</div>` : ""}
 
     ${
       hasElecPhotos || hasWaterPhotos
@@ -288,10 +289,10 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
     <div class="qr-box">
       <img src="${qrUrl}" alt="VietQR" class="qr-img" />
       <div style="font-size:12px; line-height:1.55;">
-        <div style="font-weight:800; color:#0369a1; font-size:13px; margin-bottom:3px;">QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN THANH TOÁN</div>
+        <div style="font-weight:800; color:#6b4621; font-size:13px; margin-bottom:3px;">QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN THANH TOÁN</div>
         <div>Ngân hàng: <strong>${esc(bankCode === "TCB" ? "Techcombank" : bankCode)}</strong> • Số tài khoản: <strong>${esc(accountNo)}</strong></div>
         <div>Chủ tài khoản: <strong>${esc(accountName)}</strong></div>
-        <div>Số tiền: <strong style="color:#047857; font-size:13.5px;">${formatVND(data.totalAmount)}</strong></div>
+        <div>Số tiền: <strong style="color:#5b3a17; font-size:13.5px;">${formatVND(data.totalAmount)}</strong></div>
         <div>Nội dung chuyển khoản: <strong>${esc(addInfo)}</strong></div>
       </div>
     </div>
