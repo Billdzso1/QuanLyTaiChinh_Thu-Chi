@@ -76,7 +76,7 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
         ? (data.waterPeople ?? 1) * data.waterRate
         : waterDiff * data.waterRate;
 
-  const bankCode = data.bankCode || "TCB";
+  const bankCode = data.bankCode || "MB";
   const accountNo = data.accountNo || "0368690394";
   const accountName = data.accountName || "NGUYEN DUY LE";
   const addInfo = `TIEN PHONG ${data.monthKey} ${data.roomLabel}`.slice(0, 50);
@@ -289,7 +289,7 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
       <img src="${qrUrl}" alt="VietQR" class="qr-img" />
       <div style="font-size:12px; line-height:1.55;">
         <div style="font-weight:800; color:#0369a1; font-size:13px; margin-bottom:3px;">QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN THANH TOÁN</div>
-        <div>Ngân hàng: <strong>${esc(bankCode === "TCB" ? "Techcombank" : bankCode)}</strong> • Số tài khoản: <strong>${esc(accountNo)}</strong></div>
+        <div>Ngân hàng: <strong>${esc(bankCode === "MB" ? "MB Bank" : bankCode === "TCB" ? "Techcombank" : bankCode)}</strong> • Số tài khoản: <strong>${esc(accountNo)}</strong></div>
         <div>Chủ tài khoản: <strong>${esc(accountName)}</strong></div>
         <div>Số tiền: <strong style="color:#047857; font-size:13.5px;">${formatVND(data.totalAmount)}</strong></div>
         <div>Nội dung chuyển khoản: <strong>${esc(addInfo)}</strong></div>

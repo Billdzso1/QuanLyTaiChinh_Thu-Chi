@@ -154,7 +154,7 @@ export default function LandlordUtilitiesPage() {
   >([]);
   const [showBankConfig, setShowBankConfig] = useState(false);
   const [bankInfo, setBankInfo] = useState<{ bankCode: string; accountNo: string; accountName: string }>({
-    bankCode: "TCB",
+    bankCode: "MB",
     accountNo: "0368690394",
     accountName: "NGUYEN DUY LE",
   });
@@ -258,7 +258,8 @@ export default function LandlordUtilitiesPage() {
       try {
         localStorage.removeItem("ndahome_landlord_vietqr_bank");
         localStorage.removeItem("ndahome_landlord_vietqr_bank_v2");
-        const savedBank = localStorage.getItem("ndahome_landlord_vietqr_bank_v3");
+        localStorage.removeItem("ndahome_landlord_vietqr_bank_v3");
+        const savedBank = localStorage.getItem("ndahome_landlord_vietqr_bank_v4");
         if (savedBank) {
           const parsedBank = JSON.parse(savedBank);
           if (parsedBank?.bankCode && parsedBank?.accountNo) {
@@ -970,7 +971,7 @@ export default function LandlordUtilitiesPage() {
                 onChange={(e) => {
                   const next = { ...bankInfo, bankCode: e.target.value.toUpperCase() };
                   setBankInfo(next);
-                  localStorage.setItem("ndahome_landlord_vietqr_bank_v3", JSON.stringify(next));
+                  localStorage.setItem("ndahome_landlord_vietqr_bank_v4", JSON.stringify(next));
                 }}
                 className="border border-slate-300 rounded-lg px-3 py-1.5 w-32 font-bold"
               />
@@ -982,7 +983,7 @@ export default function LandlordUtilitiesPage() {
                 onChange={(e) => {
                   const next = { ...bankInfo, accountNo: e.target.value };
                   setBankInfo(next);
-                  localStorage.setItem("ndahome_landlord_vietqr_bank_v3", JSON.stringify(next));
+                  localStorage.setItem("ndahome_landlord_vietqr_bank_v4", JSON.stringify(next));
                 }}
                 className="border border-slate-300 rounded-lg px-3 py-1.5 w-44 font-mono"
               />
@@ -994,7 +995,7 @@ export default function LandlordUtilitiesPage() {
                 onChange={(e) => {
                   const next = { ...bankInfo, accountName: e.target.value };
                   setBankInfo(next);
-                  localStorage.setItem("ndahome_landlord_vietqr_bank_v3", JSON.stringify(next));
+                  localStorage.setItem("ndahome_landlord_vietqr_bank_v4", JSON.stringify(next));
                 }}
                 className="w-full border border-slate-300 rounded-lg px-3 py-1.5"
               />
@@ -2198,7 +2199,7 @@ export default function LandlordUtilitiesPage() {
         {/* Modal Gửi Phiếu Thu 1 Chạm kèm VietQR động */}
         {sendBillTarget && (() => {
           const addInfo = `TIEN PHONG ${sendBillTarget.monthKey} ${sendBillTarget.roomLabel}`.slice(0, 50);
-          const qrUrl = `https://img.vietqr.io/image/${bankInfo.bankCode || "TCB"}-${
+          const qrUrl = `https://img.vietqr.io/image/${bankInfo.bankCode || "MB"}-${
             bankInfo.accountNo || "0368690394"
           }-compact2.png?amount=${Math.max(
             0,
