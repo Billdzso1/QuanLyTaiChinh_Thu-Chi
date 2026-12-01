@@ -187,8 +187,8 @@ async function main() {
       employeeCode: "NDA-017",
       email: "chutro@ndahome.vn",
       passwordHash,
-      fullName: "Ông Trần Văn Hùng (Chủ trọ)",
-      phone: "0912345678",
+      fullName: "Nguyễn Duy An",
+      phone: "0984843052",
       role: "LANDLORD",
       position: "Chủ trọ / Đối tác",
       baseSalary: 0,
@@ -250,8 +250,8 @@ async function main() {
       name: "NDAHome Bình Thạnh 01",
       address: "125 Nguyễn Gia Trí, P.25",
       district: "Bình Thạnh",
-      landlordName: "Ông Trần Văn Hùng",
-      landlordPhone: "0912345678",
+      landlordName: "Nguyễn Duy An",
+      landlordPhone: "0984843052",
     },
   });
   const prop2 = await prisma.property.create({
