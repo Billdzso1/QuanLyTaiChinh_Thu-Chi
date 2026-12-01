@@ -213,7 +213,7 @@ export default function LandlordPortalPage() {
   const [showRoomModal, setShowRoomModal] = useState(false);
   const [showQuickRoomModal, setShowQuickRoomModal] = useState(false);
   const [savingQuickRoom, setSavingQuickRoom] = useState(false);
-  const [quickRoomForm, setQuickRoomForm] = useState({ customerAddress: "", customerName: "" });
+  const [quickRoomForm, setQuickRoomForm] = useState({ customerAddress: "", roomNumber: "", customerName: "" });
   const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
   const [uploadingImg, setUploadingImg] = useState(false);
   const [selectedContract, setSelectedContract] = useState<ContractItem | null>(null);
@@ -546,7 +546,7 @@ export default function LandlordPortalPage() {
               <button
                 type="button"
                 onClick={() => {
-                  setQuickRoomForm({ customerAddress: "", customerName: "" });
+                  setQuickRoomForm({ customerAddress: "", roomNumber: "", customerName: "" });
                   setShowQuickRoomModal(true);
                 }}
                 className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:brightness-110 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 shadow-[0_0_20px_rgba(34,211,238,0.3)] transition cursor-pointer"
@@ -1956,7 +1956,13 @@ export default function LandlordPortalPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!quickRoomForm.customerAddress.trim() || !quickRoomForm.customerName.trim() || savingQuickRoom) return;
+                if (
+                  !quickRoomForm.customerAddress.trim() ||
+                  !quickRoomForm.roomNumber.trim() ||
+                  !quickRoomForm.customerName.trim() ||
+                  savingQuickRoom
+                )
+                  return;
                 setSavingQuickRoom(true);
                 try {
                   const res = await fetch("/api/landlord", {
@@ -1965,12 +1971,13 @@ export default function LandlordPortalPage() {
                     body: JSON.stringify({
                       entity: "ROOM_QUICK",
                       customerAddress: quickRoomForm.customerAddress.trim(),
+                      roomNumber: quickRoomForm.roomNumber.trim(),
                       customerName: quickRoomForm.customerName.trim(),
                     }),
                   });
                   if (res.ok) {
                     setShowQuickRoomModal(false);
-                    setQuickRoomForm({ customerAddress: "", customerName: "" });
+                    setQuickRoomForm({ customerAddress: "", roomNumber: "", customerName: "" });
                     loadData();
                   }
                 } finally {
@@ -1982,7 +1989,7 @@ export default function LandlordPortalPage() {
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
                   <h3 className="text-base font-black text-slate-900">Tạo phòng mới (Kiểu 2)</h3>
-                  <p className="text-[11px] text-slate-500">Nhập nhanh địa chỉ khách ở và tên khách thuê</p>
+                  <p className="text-[11px] text-slate-500">Nhập nhanh địa chỉ khách ở, mã phòng và tên khách thuê</p>
                 </div>
                 <button
                   type="button"
@@ -2002,6 +2009,16 @@ export default function LandlordPortalPage() {
                     onChange={(e) => setQuickRoomForm({ ...quickRoomForm, customerAddress: e.target.value })}
                     placeholder="VD: 48 Lâm Văn Bền, P. Tân Kiểng, Quận 7"
                     className="w-full border border-slate-300 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-800 mb-1">Mã phòng *</label>
+                  <input
+                    required
+                    value={quickRoomForm.roomNumber}
+                    onChange={(e) => setQuickRoomForm({ ...quickRoomForm, roomNumber: e.target.value })}
+                    placeholder="VD: P101, P402..."
+                    className="w-full border border-slate-300 focus:border-cyan-500 rounded-xl px-3.5 py-2.5 font-mono font-bold focus:outline-none"
                   />
                 </div>
                 <div>
