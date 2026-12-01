@@ -1958,7 +1958,6 @@ export default function LandlordPortalPage() {
                 e.preventDefault();
                 if (
                   !quickRoomForm.customerAddress.trim() ||
-                  !quickRoomForm.roomNumber.trim() ||
                   !quickRoomForm.customerName.trim() ||
                   savingQuickRoom
                 )
@@ -2012,9 +2011,10 @@ export default function LandlordPortalPage() {
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-slate-800 mb-1">Mã phòng *</label>
+                  <label className="block font-bold text-slate-800 mb-1">
+                    Mã phòng <span className="font-normal text-slate-400">(không bắt buộc — để trống tự tạo)</span>
+                  </label>
                   <input
-                    required
                     value={quickRoomForm.roomNumber}
                     onChange={(e) => setQuickRoomForm({ ...quickRoomForm, roomNumber: e.target.value })}
                     placeholder="VD: P101, P402..."

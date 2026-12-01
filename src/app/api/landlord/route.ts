@@ -182,9 +182,9 @@ export async function POST(request: Request) {
     const customerAddress = String(body.customerAddress || "").trim();
     const customerName = String(body.customerName || "").trim();
     const manualRoomNumber = String(body.roomNumber || "").trim();
-    if (!customerAddress || !customerName || !manualRoomNumber) {
+    if (!customerAddress || !customerName) {
       return NextResponse.json(
-        { error: "Vui lòng nhập đầy đủ Địa chỉ khách ở, Mã phòng và Tên khách" },
+        { error: "Vui lòng nhập đầy đủ Địa chỉ khách ở và Tên khách" },
         { status: 400 }
       );
     }
@@ -213,10 +213,11 @@ export async function POST(request: Request) {
       prop = createdProp;
     }
 
+    const autoRoomNumber = `P.${String((prop.rooms?.length || 0) + 1).padStart(2, "0")}`;
     const createdRoom = await prisma.room.create({
       data: {
         propertyId: prop.id,
-        roomNumber: manualRoomNumber,
+        roomNumber: manualRoomNumber || autoRoomNumber,
         roomType: "PHONG_TRO",
         floor: 1,
         area: 25,
