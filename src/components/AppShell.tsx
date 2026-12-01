@@ -229,6 +229,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [unreadCount, setUnreadCount] = useState(cachedUnreadCount);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [activeNotifDetail, setActiveNotifDetail] = useState<{
+    item: NotificationItem;
+    href: string;
+    tag: string;
+    tagCls: string;
+  } | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
@@ -268,6 +274,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       })
       .catch(() => undefined);
     loadNotifications();
+    try {
+      const raw = sessionStorage.getItem("ndahome_active_notif");
+      if (raw) {
+        sessionStorage.removeItem("ndahome_active_notif");
+        setActiveNotifDetail(JSON.parse(raw));
+      }
+    } catch {
+      // ignore
+    }
   }, [router]);
 
   function formatNotifTime(iso: string): string {
@@ -327,7 +342,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     let tag = "Thông báo";
     let tagCls = "bg-indigo-100 text-indigo-700";
 
-    if (text.includes("điện") || text.includes("nước") || text.includes("hóa đơn")) {
+    if (text.includes("cảnh báo ngập") || text.includes("ngập") || text.includes("triều cường") || text.includes("flood")) {
+      href = role === "LANDLORD" ? "/landlord#flood-center" : "/sales#flood-center";
+      tag = "Cảnh báo ngập";
+      tagCls = "bg-rose-100 text-rose-800";
+    } else if (
+      text.includes("tiền điện") ||
+      text.includes("tiền nước") ||
+      text.includes("chỉ số điện") ||
+      text.includes("chỉ số nước") ||
+      text.includes("điện – nước") ||
+      text.includes("hóa đơn điện") ||
+      text.includes("hóa đơn nước")
+    ) {
       href = href || (role === "LANDLORD" ? "/landlord/utilities/bills" : "/finance");
       tag = "Điện – Nước";
       tagCls = "bg-cyan-100 text-cyan-800";
@@ -395,7 +422,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         body: JSON.stringify({ id: n.id }),
       }).catch(() => undefined);
     }
-    router.push(target.href);
+
+    const [targetPath, targetHash] = target.href.split("#");
+    setActiveNotifDetail({ item: { ...n, isRead: true }, ...target });
+
+    if (targetPath && targetPath !== pathname) {
+      try {
+        sessionStorage.setItem(
+          "ndahome_active_notif",
+          JSON.stringify({ item: { ...n, isRead: true }, ...target })
+        );
+      } catch {
+        // ignore
+      }
+      router.push(target.href);
+    } else if (targetHash && typeof document !== "undefined") {
+      setTimeout(() => {
+        document.getElementById(targetHash)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 80);
+    }
   }
 
   async function markAllRead() {
@@ -1138,6 +1183,71 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         pathname={pathname}
         userRole={user?.role}
       />
+
+      {activeNotifDetail && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          onClick={() => setActiveNotifDetail(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-white border border-indigo-200 shadow-2xl overflow-hidden nda-bubble-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-gradient-to-r from-indigo-600 via-violet-600 to-cyan-500 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Bell className="w-4 h-4" />
+                <span className="text-xs font-extrabold">Chi tiết Thông báo</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveNotifDetail(null)}
+                className="p-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-extrabold ${activeNotifDetail.tagCls}`}>
+                  {activeNotifDetail.tag}
+                </span>
+                <span className="text-[11px] text-slate-400 font-medium">
+                  {formatNotifTime(activeNotifDetail.item.createdAt)}
+                </span>
+              </div>
+              <h3 className="text-sm font-black text-slate-900">{activeNotifDetail.item.title}</h3>
+              <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 border border-slate-200 rounded-2xl p-3.5">
+                {activeNotifDetail.item.message}
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveNotifDetail(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Đóng
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const href = activeNotifDetail.href;
+                    setActiveNotifDetail(null);
+                    const [tp, th] = href.split("#");
+                    if (tp === pathname && th) {
+                      document.getElementById(th)?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    } else {
+                      router.push(href);
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-cyan-600 text-white text-xs font-extrabold shadow-sm hover:opacity-95 cursor-pointer"
+                >
+                  Đi tới mục liên quan →
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

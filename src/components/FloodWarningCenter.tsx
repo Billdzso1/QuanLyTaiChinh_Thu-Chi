@@ -408,7 +408,7 @@ export function FloodWarningCenter({
   }
 
   return (
-    <div className="rounded-3xl border border-indigo-200/80 bg-white shadow-sm overflow-hidden">
+    <div id="flood-center" className="rounded-3xl border border-indigo-200/80 bg-white shadow-sm overflow-hidden scroll-mt-20">
       {/* Header Banner: Indigo 950 -> Sky 950 */}
       <div className="relative overflow-hidden bg-gradient-to-r from-slate-900 via-indigo-950 to-sky-950 p-5 text-white">
         <div
