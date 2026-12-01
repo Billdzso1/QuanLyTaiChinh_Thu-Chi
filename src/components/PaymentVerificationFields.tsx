@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import React, { useEffect, useState } from "react";
 import { Upload, FileText, X, CreditCard, Banknote, Layers, QrCode, Settings2 } from "lucide-react";
@@ -48,13 +48,11 @@ export function PaymentVerificationFields({
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem("ndahome_vietqr_bank");
+      localStorage.removeItem("ndahome_vietqr_bank");
+      const saved = localStorage.getItem("ndahome_vietqr_bank_v2");
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (parsed.accountNo === "0984843052") {
-          setBankInfo(DEFAULT_BANK);
-          localStorage.setItem("ndahome_vietqr_bank", JSON.stringify(DEFAULT_BANK));
-        } else if (parsed.bankCode && parsed.accountNo) {
+        if (parsed.bankCode && parsed.accountNo) {
           setBankInfo(parsed);
         }
       }
@@ -66,7 +64,7 @@ export function PaymentVerificationFields({
   function updateBankInfo(next: typeof DEFAULT_BANK) {
     setBankInfo(next);
     try {
-      localStorage.setItem("ndahome_vietqr_bank", JSON.stringify(next));
+      localStorage.setItem("ndahome_vietqr_bank_v2", JSON.stringify(next));
     } catch {
       // ignore storage errors
     }

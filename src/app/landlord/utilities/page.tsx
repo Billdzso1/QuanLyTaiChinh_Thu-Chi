@@ -253,18 +253,11 @@ export default function LandlordUtilitiesPage() {
       setCurrentMonthKey(mk);
       setForm((prev) => (prev.roomId ? prev : { ...prev, monthKey: mk }));
       try {
-        const savedBank = localStorage.getItem("ndahome_landlord_vietqr_bank");
+        localStorage.removeItem("ndahome_landlord_vietqr_bank");
+        const savedBank = localStorage.getItem("ndahome_landlord_vietqr_bank_v2");
         if (savedBank) {
           const parsedBank = JSON.parse(savedBank);
-          if (parsedBank?.accountNo === "0984843052") {
-            const migrated = {
-              bankCode: "TCB",
-              accountNo: "55366",
-              accountName: "CÔNG TY TNHH DỊCH VỤ NDAHOME",
-            };
-            setBankInfo(migrated);
-            localStorage.setItem("ndahome_landlord_vietqr_bank", JSON.stringify(migrated));
-          } else {
+          if (parsedBank?.bankCode && parsedBank?.accountNo) {
             setBankInfo(parsedBank);
           }
         }
@@ -955,7 +948,7 @@ export default function LandlordUtilitiesPage() {
                 onChange={(e) => {
                   const next = { ...bankInfo, bankCode: e.target.value.toUpperCase() };
                   setBankInfo(next);
-                  localStorage.setItem("ndahome_landlord_vietqr_bank", JSON.stringify(next));
+                  localStorage.setItem("ndahome_landlord_vietqr_bank_v2", JSON.stringify(next));
                 }}
                 className="border border-slate-300 rounded-lg px-3 py-1.5 w-32 font-bold"
               />
@@ -967,7 +960,7 @@ export default function LandlordUtilitiesPage() {
                 onChange={(e) => {
                   const next = { ...bankInfo, accountNo: e.target.value };
                   setBankInfo(next);
-                  localStorage.setItem("ndahome_landlord_vietqr_bank", JSON.stringify(next));
+                  localStorage.setItem("ndahome_landlord_vietqr_bank_v2", JSON.stringify(next));
                 }}
                 className="border border-slate-300 rounded-lg px-3 py-1.5 w-44 font-mono"
               />
@@ -979,7 +972,7 @@ export default function LandlordUtilitiesPage() {
                 onChange={(e) => {
                   const next = { ...bankInfo, accountName: e.target.value };
                   setBankInfo(next);
-                  localStorage.setItem("ndahome_landlord_vietqr_bank", JSON.stringify(next));
+                  localStorage.setItem("ndahome_landlord_vietqr_bank_v2", JSON.stringify(next));
                 }}
                 className="w-full border border-slate-300 rounded-lg px-3 py-1.5"
               />
