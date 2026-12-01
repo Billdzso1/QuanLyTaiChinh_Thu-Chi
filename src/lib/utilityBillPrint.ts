@@ -133,7 +133,7 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
     .meter-pair:last-child { margin-bottom: 0; }
     .meter-box { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px; text-align: center; }
     .meter-caption { font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 6px; }
-    .meter-img { width: 100%; height: 135px; object-fit: cover; border-radius: 7px; border: 1px solid #e2e8f0; background: #f1f5f9; }
+    .meter-img { width: 100%; height: 200px; object-fit: contain; border-radius: 7px; border: 1px solid #e2e8f0; background: #f8fafc; }
     .meter-empty { width: 100%; height: 135px; display: flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px dashed #cbd5e1; background: #f8fafc; color: #94a3b8; font-size: 11px; }
     .qr-box { display: flex; align-items: center; gap: 16px; border: 1.5px solid #0284c7; background: #f0f9ff; border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
     .qr-img { width: 116px; height: 116px; background: #fff; border-radius: 8px; padding: 4px; border: 1px solid #bae6fd; object-fit: contain; }
