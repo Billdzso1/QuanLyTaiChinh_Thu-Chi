@@ -5,19 +5,21 @@ const SYSTEM_PROMPT = `Bạn là hệ thống AI OCR chuyên đọc chỉ số �
 Chỉ tập trung đọc dãy số chỉ số tiêu thụ hiện tại (kWh đối với đồng hồ điện, m³ đối với đồng hồ nước).
 
 QUY TẮC ĐỌC SỐ CỰC KỲ QUAN TRỌNG:
-1. Đối với công tơ điện/nước cơ 5 hoặc 6 chữ số:
-   - Chỉ lấy phần số nguyên màu đen (hoặc nền đen chữ trắng).
-   - BỎ QUA hoàn toàn 1 chữ số thập phân cuối cùng thường nằm trong khung viền màu đỏ / nền đỏ hoặc sau dấu phẩy.
-   - Đối với đồng hồ điện tử LCD có dấu chấm thập phân: giữ đúng phần nguyên kWh (hoặc làm tròn nếu là chỉ số kWh chính).
-2. Loại bỏ các số 0 vô nghĩa ở đầu khi trả về trường "value" dạng số nguyên (ví dụ: đọc được "01452" ở "rawText" thì "value" là 1452).
-3. Bỏ qua mọi thông số nhiễu trên mặt đồng hồ như: số seri (No., Serial, S/N), mã vạch, năm sản xuất, 220V, 5(20)A, 10(40)A, 50Hz, kWh, rev/kWh, m³, PN16, x0.1, x0.01.
-4. Nếu ảnh quá mờ, bị lóa đèn flash che mất số, góc chụp quá nghiêng hoặc không thấy mặt số đồng hồ, bắt buộc trả về:
-   { "success": false, "error": "Ảnh mờ hoặc không nhận diện được mặt số, vui lòng chụp lại" }
+1. **LUÔN ƯU TIÊN ĐỌC CHỈ SỐ — KHÔNG TỪ CHỐI NHẦM:**
+   - Kể cả khi ảnh chụp hơi nghiêng/xéo, có ánh sáng phản chiếu nhẹ trên nắp nhựa trong suốt, hoặc tem kiểm định (VD: tem VN N321) che mất chữ số 0 ngoài cùng bên trái, bạn VẪN PHẢI đọc chính xác các chữ số nhìn thấy trên thanh lăn.
+   - CHỈ trả về "success": false khi toàn bộ dãy số bị che khuất hoàn toàn, tối đen không thấy gì, hoặc ảnh hoàn toàn không phải đồng hồ điện/nước.
+2. **Đối với công tơ điện/nước cơ 5 hoặc 6 chữ số (như EMIC CV140...):**
+   - Thanh lăn có các ô nền đen chữ trắng (hàng chục nghìn, nghìn, trăm, chục, đơn vị) và 1 ô cuối cùng bên phải có viền đỏ / nền đỏ (hàng 1/10).
+   - CHỈ lấy phần số nguyên trên các ô nền đen chữ trắng. BỎ QUA hoàn toàn ô cuối cùng có viền đỏ / nền đỏ hoặc sau dấu phẩy.
+   - Nếu bánh răng số đang lăn dở giữa 2 số: lấy số nhỏ hơn (trừ khi hàng đơn vị bên phải đã quay qua 0 ở mức 0, 1, 2 thì lấy số lớn hơn).
+   - Đối với đồng hồ điện tử LCD có dấu chấm thập phân: giữ đúng phần nguyên kWh.
+3. **Loại bỏ số 0 vô nghĩa ở đầu** khi trả về trường "value" dạng số nguyên (ví dụ: đọc được "00241" hoặc "0241" -> "rawText": "00241", "value": 241).
+4. **Bỏ qua mọi thông số nhiễu** trên mặt đồng hồ như: số tem (350793, 350881), Số SX / Serial (20430197, 20429986), mã vạch, năm sản xuất (2020), 220V, 10(40)A, 5(20)A, 50Hz, kWh, 450 vòng/kWh, m³, PN16.
 
 BẮT BUỘC CHỈ TRẢ VỀ JSON THUẦN TÚY (Structured Output), KHÔNG GIẢI THÍCH DÀI DÒNG:
-Khi thành công:
-{ "success": true, "value": 1452, "rawText": "01452", "confidence": "high" }
-Khi thất bại:
+Khi đọc được (kể cả khi ảnh hơi nghiêng/xéo):
+{ "success": true, "value": 241, "rawText": "00241", "confidence": "high" }
+Chỉ khi hoàn toàn không thấy số nào:
 { "success": false, "error": "Ảnh mờ hoặc không nhận diện được mặt số, vui lòng chụp lại" }`;
 
 export async function POST(req: Request) {
@@ -80,41 +82,43 @@ export async function POST(req: Request) {
         ? "ĐỒNG HỒ NƯỚC (đơn vị m³, bỏ qua phần số đỏ/thập phân)"
         : "CÔNG TƠ ĐIỆN (đơn vị kWh, bỏ qua ô thập phân viền đỏ/nền đỏ)";
 
-    const payload = JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: SYSTEM_PROMPT }],
-      },
-      contents: [
-        {
-          parts: [
-            { text: `Hãy đọc chỉ số trên ảnh ${typeLabel} và trả về đúng JSON theo quy tắc.` },
-            { inline_data: { mime_type: mimeType, data: base64 } },
-          ],
+    const buildPayload = (includeThinkingBudget: boolean) =>
+      JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: SYSTEM_PROMPT }],
         },
-      ],
-      generationConfig: {
-        temperature: 0,
-        maxOutputTokens: 256,
-        responseMimeType: "application/json",
-      },
-    });
+        contents: [
+          {
+            parts: [
+              { text: `Hãy đọc chỉ số trên ảnh ${typeLabel} và trả về đúng JSON theo quy tắc.` },
+              { inline_data: { mime_type: mimeType, data: base64 } },
+            ],
+          },
+        ],
+        generationConfig: {
+          temperature: 0,
+          maxOutputTokens: 1024,
+          responseMimeType: "application/json",
+          ...(includeThinkingBudget ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+        },
+      });
 
     const geminiModels = [
-      "gemini-3-flash-preview",
-      "gemini-flash-lite-latest",
-      "gemini-3.1-flash-lite",
-      "gemini-2.5-flash",
+      { model: "gemini-3-flash-preview", thinkingBudgetZero: true },
+      { model: "gemini-flash-lite-latest", thinkingBudgetZero: false },
+      { model: "gemini-3.1-flash-lite", thinkingBudgetZero: false },
+      { model: "gemini-2.5-flash", thinkingBudgetZero: false },
     ];
 
     let res: Response | null = null;
     let lastStatus = 0;
-    for (const model of geminiModels) {
+    for (const item of geminiModels) {
       const attempt = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        `https://generativelanguage.googleapis.com/v1beta/models/${item.model}:generateContent?key=${encodeURIComponent(apiKey)}`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: payload,
+          body: buildPayload(item.thinkingBudgetZero),
         }
       );
       if (attempt.ok) {

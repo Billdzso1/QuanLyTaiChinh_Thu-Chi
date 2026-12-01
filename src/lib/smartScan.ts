@@ -715,7 +715,7 @@ export async function scanMeterReadingFromImage(
       onProgress?.(35, "Đang quét chỉ số...");
       const colorForAi = cropRect
         ? await cropColorMeterImage(file, cropRect)
-        : (await compressMeterImage(file, 1024, 0.8)).blob;
+        : (await compressMeterImage(file, 1400, 0.9)).blob;
       const fd = new FormData();
       fd.append(
         "file",
