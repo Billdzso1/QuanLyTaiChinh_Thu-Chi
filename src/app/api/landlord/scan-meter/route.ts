@@ -21,7 +21,7 @@ Phân tích hình ảnh được cung cấp, xác định loại đồng hồ v�
 
 2. **Xử lý dãy số (Đồng hồ cơ & điện tử):**
    - **Đối với đồng hồ nước cơ học:** Chỉ lấy phần số nguyên (thường là 4 hoặc 5 chữ số đầu tiên có **nền đen, chữ trắng**). **BỎ QUA** hoàn toàn các chữ số có **nền đỏ / chữ đỏ** hoặc nằm sau dấu phẩy (đây là phần thập phân/lít lẻ).
-   - **Đối với đồng hồ điện cơ học:** Lấy toàn bộ dãy số trên thanh lăn (thường 5-6 chữ số). Nếu chữ số cuối cùng có khung viền đỏ hoặc nền đỏ khác biệt, đó là hàng thập phân (1/10 kWh) -> ngăn cách bằng dấu chấm \`.\` (ví dụ: 12345.6). Nếu cùng màu, lấy toàn bộ số nguyên.
+   - **Đối với đồng hồ điện cơ học:** Chỉ lấy phần số nguyên trên các ô nền đen chữ trắng (thường 5 chữ số). **BỎ QUA** hoàn toàn chữ số cuối cùng có khung viền đỏ hoặc nền đỏ (hàng thập phân 1/10 kWh) — tuyệt đối không ghi số màu đỏ vào kết quả.
    - **Đối với đồng hồ điện tử (LCD):** Đọc đúng giá trị hiển thị tại màn hình chính có kèm đơn vị kWh (hoặc mã OBIS 1.8.0 nếu đồng hồ nhiều biểu giá tự động nhảy màn hình). Giữ nguyên dấu thập phân nếu có.
    - **Xử lý số đang lăn dở (Đồng hồ cơ cũ):** Nếu một bánh răng số đang ở trạng thái chuyển tiếp giữa hai số (ví dụ giữa 4 và 5), hãy lấy số nhỏ hơn (số 4), trừ khi chữ số ngay bên phải nó đã vượt qua số 0 (đang ở 0, 1, 2) thì lấy số lớn hơn (số 5).
 
