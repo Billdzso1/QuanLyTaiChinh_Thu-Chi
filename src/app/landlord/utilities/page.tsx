@@ -155,8 +155,8 @@ export default function LandlordUtilitiesPage() {
   const [showBankConfig, setShowBankConfig] = useState(false);
   const [bankInfo, setBankInfo] = useState<{ bankCode: string; accountNo: string; accountName: string }>({
     bankCode: "TCB",
-    accountNo: "55366",
-    accountName: "CÔNG TY TNHH DỊCH VỤ NDAHOME",
+    accountNo: "0368690394",
+    accountName: "NGUYEN DUY LE",
   });
 
   const [previewBill, setPreviewBill] = useState<UtilityBillPrintData | null>(null);
@@ -257,7 +257,8 @@ export default function LandlordUtilitiesPage() {
       setForm((prev) => (prev.roomId ? prev : { ...prev, monthKey: mk }));
       try {
         localStorage.removeItem("ndahome_landlord_vietqr_bank");
-        const savedBank = localStorage.getItem("ndahome_landlord_vietqr_bank_v2");
+        localStorage.removeItem("ndahome_landlord_vietqr_bank_v2");
+        const savedBank = localStorage.getItem("ndahome_landlord_vietqr_bank_v3");
         if (savedBank) {
           const parsedBank = JSON.parse(savedBank);
           if (parsedBank?.bankCode && parsedBank?.accountNo) {
@@ -969,7 +970,7 @@ export default function LandlordUtilitiesPage() {
                 onChange={(e) => {
                   const next = { ...bankInfo, bankCode: e.target.value.toUpperCase() };
                   setBankInfo(next);
-                  localStorage.setItem("ndahome_landlord_vietqr_bank_v2", JSON.stringify(next));
+                  localStorage.setItem("ndahome_landlord_vietqr_bank_v3", JSON.stringify(next));
                 }}
                 className="border border-slate-300 rounded-lg px-3 py-1.5 w-32 font-bold"
               />
@@ -981,7 +982,7 @@ export default function LandlordUtilitiesPage() {
                 onChange={(e) => {
                   const next = { ...bankInfo, accountNo: e.target.value };
                   setBankInfo(next);
-                  localStorage.setItem("ndahome_landlord_vietqr_bank_v2", JSON.stringify(next));
+                  localStorage.setItem("ndahome_landlord_vietqr_bank_v3", JSON.stringify(next));
                 }}
                 className="border border-slate-300 rounded-lg px-3 py-1.5 w-44 font-mono"
               />
@@ -993,7 +994,7 @@ export default function LandlordUtilitiesPage() {
                 onChange={(e) => {
                   const next = { ...bankInfo, accountName: e.target.value };
                   setBankInfo(next);
-                  localStorage.setItem("ndahome_landlord_vietqr_bank_v2", JSON.stringify(next));
+                  localStorage.setItem("ndahome_landlord_vietqr_bank_v3", JSON.stringify(next));
                 }}
                 className="w-full border border-slate-300 rounded-lg px-3 py-1.5"
               />
@@ -2198,12 +2199,12 @@ export default function LandlordUtilitiesPage() {
         {sendBillTarget && (() => {
           const addInfo = `TIEN PHONG ${sendBillTarget.monthKey} ${sendBillTarget.roomLabel}`.slice(0, 50);
           const qrUrl = `https://img.vietqr.io/image/${bankInfo.bankCode || "TCB"}-${
-            bankInfo.accountNo || "55366"
+            bankInfo.accountNo || "0368690394"
           }-compact2.png?amount=${Math.max(
             0,
             Math.round(sendBillTarget.totalAmount)
           )}&addInfo=${encodeURIComponent(addInfo)}&accountName=${encodeURIComponent(
-            bankInfo.accountName || "CÔNG TY TNHH DỊCH VỤ NDAHOME"
+            bankInfo.accountName || "NGUYEN DUY LE"
           )}`;
           const eDiff = Math.max(0, sendBillTarget.newElectric - sendBillTarget.oldElectric);
           const wDiff = Math.max(0, sendBillTarget.newWater - sendBillTarget.oldWater);

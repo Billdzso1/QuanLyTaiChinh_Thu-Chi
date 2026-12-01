@@ -77,8 +77,8 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
         : waterDiff * data.waterRate;
 
   const bankCode = data.bankCode || "TCB";
-  const accountNo = data.accountNo || "55366";
-  const accountName = data.accountName || "CÔNG TY TNHH DỊCH VỤ NDAHOME";
+  const accountNo = data.accountNo || "0368690394";
+  const accountName = data.accountName || "NGUYEN DUY LE";
   const addInfo = `TIEN PHONG ${data.monthKey} ${data.roomLabel}`.slice(0, 50);
   const qrUrl = `https://img.vietqr.io/image/${bankCode}-${accountNo}-compact2.png?amount=${Math.max(
     0,

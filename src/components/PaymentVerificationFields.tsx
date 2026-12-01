@@ -27,8 +27,8 @@ const BANK_OPTIONS = [
 
 const DEFAULT_BANK = {
   bankCode: "TCB",
-  accountNo: "55366",
-  accountName: "CÔNG TY TNHH DỊCH VỤ NDAHOME",
+  accountNo: "0368690394",
+  accountName: "NGUYEN DUY LE",
 };
 
 export function PaymentVerificationFields({
@@ -49,7 +49,8 @@ export function PaymentVerificationFields({
   useEffect(() => {
     try {
       localStorage.removeItem("ndahome_vietqr_bank");
-      const saved = localStorage.getItem("ndahome_vietqr_bank_v2");
+      localStorage.removeItem("ndahome_vietqr_bank_v2");
+      const saved = localStorage.getItem("ndahome_vietqr_bank_v3");
       if (saved) {
         const parsed = JSON.parse(saved);
         if (parsed.bankCode && parsed.accountNo) {
@@ -64,7 +65,7 @@ export function PaymentVerificationFields({
   function updateBankInfo(next: typeof DEFAULT_BANK) {
     setBankInfo(next);
     try {
-      localStorage.setItem("ndahome_vietqr_bank_v2", JSON.stringify(next));
+      localStorage.setItem("ndahome_vietqr_bank_v3", JSON.stringify(next));
     } catch {
       // ignore storage errors
     }
