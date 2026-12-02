@@ -572,6 +572,67 @@ export default function AllUtilityBillsPage() {
                         </button>
                       </td>
                       <td className="px-4 py-3.5 text-right space-x-1 whitespace-nowrap">
+                        {!u.isPaid && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await fetch("/api/landlord/extras", {
+                                  method: "PATCH",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ type: "TOGGLE_UTILITY_PAID", id: u.id }),
+                                });
+                                await loadBills();
+                                setSendBillTarget({ ...e, isPaid: true });
+                                setSendEmailInput(e.tenantEmail || "");
+                                setToastMsg("✓ Đã đánh dấu ĐÃ THU! Kiểm tra & gửi biên lai cho khách.");
+                              }}
+                              title="Bấm 1 lần để vừa đánh dấu Đã thu vừa mở gửi biên lai"
+                              className="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:opacity-95 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-xs"
+                            >
+                              <CheckCircle2 className="w-3 h-3" /> Đã thu &amp; Gửi
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const elecCostVal =
+                                  typeof e.elecCost === "number"
+                                    ? e.elecCost
+                                    : Math.max(0, u.newElectric - u.oldElectric) * u.electricRate;
+                                const waterCostVal =
+                                  typeof u.waterCost === "number"
+                                    ? u.waterCost
+                                    : u.waterBillingType === "PER_PERSON"
+                                      ? (u.waterPeople ?? 1) * u.waterRate
+                                      : Math.max(0, u.newWater - u.oldWater) * u.waterRate;
+                                const waterText =
+                                  u.waterBillingType === "PER_PERSON"
+                                    ? `${u.waterPeople ?? 1} người: ${formatVND(waterCostVal)}`
+                                    : `${u.oldWater} -> ${u.newWater}: ${formatVND(waterCostVal)}`;
+                                const otherSum = (u.serviceFee || 0) + (e.parkingFee || 0) + (e.extraFee || 0);
+                                const remindMsg = [
+                                  `Chào anh/chị ${e.tenantName || "Quý khách"},`,
+                                  `Nhắc nhẹ tiền phòng & điện nước tháng ${u.monthKey} (${e.roomLabel}):`,
+                                  `• Tiền phòng: ${formatVND(u.roomRent)}`,
+                                  `• Tiền điện (${u.oldElectric} -> ${u.newElectric}): ${formatVND(elecCostVal)}`,
+                                  `• Tiền nước (${waterText})`,
+                                  otherSum > 0 ? `• Phí dịch vụ / Giữ xe / Khác: ${formatVND(otherSum)}` : "",
+                                  `=> TỔNG CỘNG: ${formatVND(u.totalAmount)}`,
+                                  `Chuyển khoản: MB Bank - STK: 0368690394 (NGUYEN DUY LE).`,
+                                  `Anh/chị kiểm tra và chuyển khoản giúp chủ trọ nhé ạ. Cảm ơn anh/chị!`,
+                                ]
+                                  .filter(Boolean)
+                                  .join("\n");
+                                navigator.clipboard?.writeText(remindMsg);
+                                setToastMsg(`✓ Đã copy tin nhắn nhắc đóng tiền (${e.roomLabel}) — dán vào Zalo gửi khách ngay!`);
+                              }}
+                              title="Copy tin nhắn nhắc đóng tiền lịch sự để dán vào Zalo"
+                              className="px-2.5 py-1.5 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Copy className="w-3 h-3" /> Nhắc tiền
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
@@ -745,13 +806,20 @@ export default function AllUtilityBillsPage() {
 
                 <div className="p-4 border-t border-slate-200 bg-white space-y-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <input
-                      type="email"
-                      value={sendEmailInput}
-                      onChange={(e) => setSendEmailInput(e.target.value)}
-                      placeholder="Nhập Email khách thuê để gửi hóa đơn..."
-                      className="flex-1 min-w-[220px] border border-slate-300 rounded-xl px-3.5 py-2 text-xs"
-                    />
+                    <div className="flex-1 min-w-[220px]">
+                      <input
+                        type="email"
+                        value={sendEmailInput}
+                        onChange={(e) => setSendEmailInput(e.target.value)}
+                        placeholder="Nhập Email khách thuê để gửi hóa đơn..."
+                        className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs"
+                      />
+                      {sendBillTarget.tenantEmail && sendEmailInput === sendBillTarget.tenantEmail && (
+                        <div className="text-[10px] font-semibold text-emerald-700 mt-1">
+                          ✓ Đã tự điền sẵn Email từ hồ sơ hợp đồng khách thuê
+                        </div>
+                      )}
+                    </div>
                     <button
                       type="button"
                       disabled={sendingEmail || !sendEmailInput.trim()}

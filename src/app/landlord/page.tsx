@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { AppShell } from "@/components/AppShell";
 import { RoomStatusFilterSelect } from "@/components/RoomStatusFilterSelect";
 import { FloodWarningCenter, FloodAlertsPayload } from "@/components/FloodWarningCenter";
@@ -59,6 +60,7 @@ import {
   RefreshCw,
   BarChart3,
   QrCode,
+  Zap,
 } from "lucide-react";
 
 const ROOM_TYPE_LABELS: Record<string, string> = {
@@ -556,6 +558,108 @@ export default function LandlordPortalPage() {
             </div>
           </div>
         </div>
+
+        {/* Bảng Việc Cần Làm Hôm Nay (Thân thiện cho người mới dùng) */}
+        {data && (() => {
+          const now = new Date();
+          const nowMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+          const unbilledRooms = data.rooms.filter(
+            (r) =>
+              (r.status === "RENTED" || r.status === "RESERVED") &&
+              !utilities.some((u) => u.roomId === r.id && u.monthKey === nowMonthKey)
+          );
+          const unpaidBills = utilities.filter((u) => !u.isPaid);
+          const unpaidTotal = unpaidBills.reduce((s, u) => s + (u.totalAmount || 0), 0);
+          const expiringContracts = data.contracts.filter((c) => {
+            if (c.status !== "ACTIVE" || !c.endDate) return false;
+            const days = Math.ceil((new Date(c.endDate).getTime() - Date.now()) / 86400000);
+            return days >= 0 && days <= 30;
+          });
+
+          return (
+            <div className="rounded-3xl bg-gradient-to-r from-indigo-50 via-white to-emerald-50 border-2 border-indigo-200 p-5 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-black text-slate-900 flex items-center gap-2">
+                    <Sparkles className="w-5 h-5 text-indigo-600" />
+                    Việc Cần Làm Hôm Nay (Tháng {nowMonthKey})
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    Bấm thẳng vào nút màu bên dưới để đi tới đúng phòng cần xử lý ngay.
+                  </p>
+                </div>
+                {unbilledRooms.length === 0 && unpaidBills.length === 0 && expiringContracts.length === 0 && (
+                  <span className="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">
+                    ✓ Đã hoàn tất hết việc hôm nay!
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="rounded-2xl bg-white border border-amber-200 p-4 flex items-center justify-between gap-3 shadow-xs">
+                  <div>
+                    <div className="text-xs font-extrabold text-amber-800 flex items-center gap-1">
+                      <Zap className="w-4 h-4 text-amber-500" /> Chốt Điện – Nước tháng này
+                    </div>
+                    <div className="text-sm font-black text-slate-900 mt-1">
+                      {unbilledRooms.length > 0
+                        ? `Còn ${unbilledRooms.length} phòng chưa chốt`
+                        : "✓ Đã chốt đủ tất cả phòng"}
+                    </div>
+                  </div>
+                  <Link
+                    href={
+                      unbilledRooms.length > 0
+                        ? `/landlord/utilities?roomId=${encodeURIComponent(unbilledRooms[0].id)}`
+                        : "/landlord/utilities"
+                    }
+                    className="shrink-0 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold shadow-xs"
+                  >
+                    Chốt ngay →
+                  </Link>
+                </div>
+
+                <div className="rounded-2xl bg-white border border-emerald-200 p-4 flex items-center justify-between gap-3 shadow-xs">
+                  <div>
+                    <div className="text-xs font-extrabold text-emerald-800 flex items-center gap-1">
+                      <Wallet className="w-4 h-4 text-emerald-600" /> Hóa đơn chưa thu tiền
+                    </div>
+                    <div className="text-sm font-black text-slate-900 mt-1">
+                      {unpaidBills.length > 0
+                        ? `${unpaidBills.length} hóa đơn (${formatVND(unpaidTotal)})`
+                        : "✓ Đã thu đủ 100%"}
+                    </div>
+                  </div>
+                  <Link
+                    href="/landlord/utilities/bills"
+                    className="shrink-0 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-xs"
+                  >
+                    Xem &amp; Nhắc →
+                  </Link>
+                </div>
+
+                <div className="rounded-2xl bg-white border border-sky-200 p-4 flex items-center justify-between gap-3 shadow-xs">
+                  <div>
+                    <div className="text-xs font-extrabold text-sky-800 flex items-center gap-1">
+                      <FileText className="w-4 h-4 text-sky-600" /> Hợp đồng sắp hết hạn (30 ngày)
+                    </div>
+                    <div className="text-sm font-black text-slate-900 mt-1">
+                      {expiringContracts.length > 0
+                        ? `Có ${expiringContracts.length} hợp đồng sắp hết hạn`
+                        : "✓ Không có HĐ sắp hết hạn"}
+                    </div>
+                  </div>
+                  <Link
+                    href="/landlord/operations"
+                    className="shrink-0 px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold shadow-xs"
+                  >
+                    Kiểm tra →
+                  </Link>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* 4 High-Craft KPI Cards */}
         {data && (
