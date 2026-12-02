@@ -473,7 +473,12 @@ export default function SalesPage() {
   }
 
   async function handleDeleteRoom(roomId: string) {
-    if (!window.confirm("Bạn chắc chắn muốn xóa phòng trọ này?")) return;
+    if (
+      !window.confirm(
+        "Bạn chắc chắn muốn xóa phòng trọ này?\n(Lưu ý: Mọi hợp đồng & lịch sử thu cọc gắn với phòng này cũng sẽ bị xóa theo.)"
+      )
+    )
+      return;
     setRoomError("");
     const res = await fetch(`/api/sales/crm?entity=ROOM&id=${roomId}`, { method: "DELETE" });
     if (res.ok) {

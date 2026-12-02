@@ -410,15 +410,21 @@ export async function DELETE(request: Request) {
   }
 
   if (entity === "ROOM") {
-    const count = await prisma.contract.count({ where: { roomId: id } });
-    if (count > 0) {
-      return NextResponse.json(
-        { error: "Phòng đã có lịch sử hợp đồng, bạn hãy đổi trạng thái sang Trống hoặc Bảo trì thay vì xóa." },
-        { status: 400 }
-      );
-    }
-    await prisma.room.delete({ where: { id } });
-    return NextResponse.json({ ok: true });
+    const contracts = await prisma.contract.findMany({
+      where: { roomId: id },
+      select: { id: true },
+    });
+    const contractIds = contracts.map((c) => c.id);
+
+    await prisma.$transaction(async (tx) => {
+      if (contractIds.length > 0) {
+        await tx.deposit.deleteMany({ where: { contractId: { in: contractIds } } });
+        await tx.contract.deleteMany({ where: { id: { in: contractIds } } });
+      }
+      await tx.room.delete({ where: { id } });
+    });
+
+    return NextResponse.json({ ok: true, deletedContracts: contractIds.length });
   }
 
   return NextResponse.json({ error: "Invalid entity" }, { status: 400 });
