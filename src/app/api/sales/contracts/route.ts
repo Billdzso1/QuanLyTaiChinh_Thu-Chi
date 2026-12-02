@@ -223,6 +223,65 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ contract: updated });
   }
 
+  if (body.action === "UPDATE_CONTRACT") {
+    const contractId = String(body.contractId || "");
+    const existing = await prisma.contract.findUnique({
+      where: { id: contractId },
+      include: { deposits: true },
+    });
+    if (!existing) {
+      return NextResponse.json({ error: "Không tìm thấy hợp đồng" }, { status: 404 });
+    }
+
+    const durationMonths = Number(body.durationMonths ?? existing.durationMonths);
+    const monthlyRent = Number(body.monthlyRent ?? existing.monthlyRent);
+    const depositAmount = Number(body.depositAmount ?? existing.depositAmount);
+    const companyCommissionRate = Number(body.companyCommissionRate ?? existing.companyCommissionRate);
+    const companyRevenue = Math.round(depositAmount * companyCommissionRate);
+    const landlordPayable = Math.max(0, depositAmount - companyRevenue);
+    const nextStatus = body.status ? String(body.status) : existing.status;
+    const nextNote = body.note !== undefined ? (String(body.note).trim() || null) : existing.note;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const c = await tx.contract.update({
+        where: { id: contractId },
+        data: {
+          durationMonths,
+          monthlyRent,
+          depositAmount,
+          companyCommissionRate,
+          companyRevenue,
+          landlordPayable,
+          status: nextStatus,
+          note: nextNote,
+        },
+      });
+      if (existing.deposits.length > 0) {
+        const dep = existing.deposits[0];
+        await tx.deposit.update({
+          where: { id: dep.id },
+          data: {
+            totalDeposit: depositAmount,
+            companyShare: companyRevenue,
+            landlordShare: landlordPayable,
+            remainingAmount: Math.max(0, depositAmount - dep.collectedAmount),
+          },
+        });
+      }
+      return c;
+    });
+
+    await logAudit({
+      userId: user.id,
+      action: "UPDATE_CONTRACT",
+      entity: "Contract",
+      entityId: updated.id,
+      details: `Cập nhật HĐ ${updated.contractCode}: thuê ${monthlyRent}, cọc ${depositAmount}, trạng thái ${nextStatus}`,
+    });
+
+    return NextResponse.json({ contract: updated });
+  }
+
   const deposit = await prisma.deposit.findUnique({
     where: { id: body.depositId },
     include: { contract: true },
@@ -439,4 +498,48 @@ export async function PATCH(request: Request) {
   }
 
   return NextResponse.json({ error: "Invalid action" }, { status: 400 });
+}
+
+export async function DELETE(request: Request) {
+  const user = await getCurrentUser();
+  const denied = await requirePermission(user, "sales", "edit");
+  if (denied) return denied;
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  const id = searchParams.get("id");
+  if (!id) {
+    return NextResponse.json({ error: "Thiếu mã hợp đồng" }, { status: 400 });
+  }
+
+  const existing = await prisma.contract.findUnique({ where: { id } });
+  if (!existing) {
+    return NextResponse.json({ error: "Không tìm thấy hợp đồng" }, { status: 404 });
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.deposit.deleteMany({ where: { contractId: id } });
+    await tx.contract.delete({ where: { id } });
+    const remainingActive = await tx.contract.count({
+      where: { roomId: existing.roomId, status: { in: ["ACTIVE", "RESERVED"] } },
+    });
+    if (remainingActive === 0) {
+      await tx.room.update({
+        where: { id: existing.roomId },
+        data: { status: "AVAILABLE" },
+      });
+    }
+  });
+
+  await logAudit({
+    userId: user.id,
+    action: "DELETE_CONTRACT",
+    entity: "Contract",
+    entityId: id,
+    details: `Xóa hợp đồng ${existing.contractCode}`,
+  });
+
+  return NextResponse.json({ ok: true });
 }

@@ -8,21 +8,7 @@ import { buildDepositReceiptHtml, printDepositReceiptPdf, DepositReceiptData } f
 import { AttachmentPreviewModal, isImageUrl } from "@/components/AttachmentPreviewModal";
 import { RoomStatusFilterSelect } from "@/components/RoomStatusFilterSelect";
 import { PaymentVerificationFields, PaymentMethodType } from "@/components/PaymentVerificationFields";
-import { FloodWarningCenter, FloodAlertsPayload } from "@/components/FloodWarningCenter";
-import {
-  VehicleSafetyFilterBar,
-  FloodProfileBadge,
-  FloodProfileConfigModal,
-} from "@/components/FloodSafetyComponents";
-import {
-  FloodSafetyProfile,
-  FloodSafetyStore,
-  VehicleSafetyFilter,
-  resolveRoomFloodProfile,
-  isRoomSafeForVehicle,
-  evaluateViewingFloodRisk,
-} from "@/lib/floodSafety";
-import { Plus, Trophy, Building, Users, FileCheck2, Upload, Image as ImageIcon, X, User, Phone, Calendar, FileText, Pencil, Trash2, MapPin, ExternalLink, Search, CheckCircle2, Sparkles, CalendarPlus, Clock, Printer, MessageCircle, AlertTriangle, CloudRain } from "lucide-react";
+import { Plus, Trophy, Building, Users, FileCheck2, Upload, Image as ImageIcon, X, User, Phone, Calendar, FileText, Pencil, Trash2, MapPin, ExternalLink, Search, CheckCircle2, Sparkles, CalendarPlus, Clock, Printer, MessageCircle } from "lucide-react";
 
 const ROOM_AMENITY_OPTIONS = [
   "Full nội thất",
@@ -260,16 +246,6 @@ export default function SalesPage() {
   const [roomPriceRange, setRoomPriceRange] = useState("ALL");
   const [roomTypeFilter, setRoomTypeFilter] = useState("ALL");
   const [roomStatusFilter, setRoomStatusFilter] = useState("ALL");
-  const [roomVehicleFilter, setRoomVehicleFilter] = useState<VehicleSafetyFilter>("ALL");
-  const [floodProfiles, setFloodProfiles] = useState<FloodSafetyStore>({ byProperty: {}, byRoom: {} });
-  const [floodAlerts, setFloodAlerts] = useState<FloodAlertsPayload | null>(null);
-  const [floodConfigTarget, setFloodConfigTarget] = useState<{
-    targetType: "PROPERTY" | "ROOM";
-    targetId: string;
-    targetTitle: string;
-    profile: FloodSafetyProfile;
-    hasRoomOverride?: boolean;
-  } | null>(null);
   const [showPropertyModal, setShowPropertyModal] = useState(false);
   const [editingPropertyId, setEditingPropertyId] = useState<string | null>(null);
   const [propertyForm, setPropertyForm] = useState({
@@ -290,6 +266,16 @@ export default function SalesPage() {
     note: "",
   });
   const [uploadingRoomImg, setUploadingRoomImg] = useState(false);
+  const [editingContract, setEditingContract] = useState<Contract | null>(null);
+  const [editContractForm, setEditContractForm] = useState({
+    durationMonths: "12",
+    monthlyRent: "",
+    depositAmount: "",
+    companyCommissionPct: "80",
+    status: "ACTIVE",
+    note: "",
+  });
+  const [savingContractEdit, setSavingContractEdit] = useState(false);
   const [deleteRoomPreview, setDeleteRoomPreview] = useState<{
     roomId: string;
     roomLabel: string;
@@ -341,20 +327,11 @@ export default function SalesPage() {
   });
 
   async function loadData() {
-    const [cRes, crmRes, meRes, fsRes, faRes] = await Promise.all([
+    const [cRes, crmRes, meRes] = await Promise.all([
       fetch("/api/sales/contracts"),
       fetch("/api/sales/crm"),
       fetch("/api/auth/me"),
-      fetch("/api/flood-safety"),
-      fetch("/api/flood-alerts"),
     ]);
-    if (fsRes.ok) {
-      const fs = await fsRes.json();
-      if (fs.profiles) setFloodProfiles(fs.profiles);
-    }
-    if (faRes.ok) {
-      setFloodAlerts(await faRes.json());
-    }
     if (meRes.ok) {
       const meData = await meRes.json();
       setCurrentUserRole(meData.user?.role || "");
@@ -495,6 +472,67 @@ export default function SalesPage() {
     } else {
       const d = await res.json();
       setRoomError(d.error || "Không thể cập nhật phòng");
+    }
+  }
+
+  function openEditContract(c: Contract) {
+    setEditingContract(c);
+    setEditContractForm({
+      durationMonths: String(c.durationMonths),
+      monthlyRent: String(c.monthlyRent),
+      depositAmount: String(c.depositAmount),
+      companyCommissionPct: String(Math.round(c.companyCommissionRate * 100)),
+      status: c.status || "ACTIVE",
+      note: c.note || "",
+    });
+  }
+
+  async function handleSaveContractEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingContract) return;
+    setSavingContractEdit(true);
+    try {
+      const res = await fetch("/api/sales/contracts", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "UPDATE_CONTRACT",
+          contractId: editingContract.id,
+          durationMonths: Number(editContractForm.durationMonths || 12),
+          monthlyRent: Number(editContractForm.monthlyRent || 0),
+          depositAmount: Number(editContractForm.depositAmount || 0),
+          companyCommissionRate: Math.max(0, Math.min(100, Number(editContractForm.companyCommissionPct || 0))) / 100,
+          status: editContractForm.status,
+          note: editContractForm.note,
+        }),
+      });
+      if (res.ok) {
+        setEditingContract(null);
+        setSelectedContract(null);
+        loadData();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        alert(d.error || "Không thể cập nhật hợp đồng");
+      }
+    } finally {
+      setSavingContractEdit(false);
+    }
+  }
+
+  async function handleDeleteContract(c: Contract) {
+    if (
+      !window.confirm(
+        `Bạn chắc chắn muốn xóa hợp đồng ${c.contractCode} (${c.customer.fullName} — ${c.room.property.name} ${c.room.roomNumber})?`
+      )
+    )
+      return;
+    const res = await fetch(`/api/sales/contracts?id=${c.id}`, { method: "DELETE" });
+    if (res.ok) {
+      setSelectedContract(null);
+      loadData();
+    } else {
+      const d = await res.json().catch(() => ({}));
+      alert(d.error || "Không thể xóa hợp đồng");
     }
   }
 
@@ -876,13 +914,6 @@ export default function SalesPage() {
           </div>
         </div>
 
-        {/* Trung tâm Cảnh báo Mưa - Triều cường TP.HCM & Báo ngập khu trọ 1 chạm */}
-        <FloodWarningCenter
-          portalContext="SALES"
-          externalData={floodAlerts}
-          onDataUpdated={setFloodAlerts}
-        />
-
         {/* Tabs */}
         <div className="flex flex-wrap gap-2">
           {[
@@ -1015,13 +1046,31 @@ export default function SalesPage() {
                           )}
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedContract(c)}
-                            className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white border border-indigo-500/30 shadow-sm shadow-indigo-500/20 text-xs font-medium cursor-pointer"
-                          >
-                            Xem chi tiết
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedContract(c)}
+                              className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-700 hover:to-blue-700 text-white border border-indigo-500/30 shadow-sm shadow-indigo-500/20 text-xs font-medium cursor-pointer"
+                            >
+                              Xem chi tiết
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditContract(c)}
+                              title="Sửa hợp đồng"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-medium cursor-pointer"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Sửa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteContract(c)}
+                              title="Xóa hợp đồng"
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-medium cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" /> Xóa
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );
@@ -1138,23 +1187,11 @@ export default function SalesPage() {
                 roomPropertyFilter !== "ALL" ||
                 roomPriceRange !== "ALL" ||
                 roomTypeFilter !== "ALL" ||
-                roomStatusFilter !== "ALL" ||
-                roomVehicleFilter !== "ALL";
+                roomStatusFilter !== "ALL";
               const filteredRooms = crm.rooms.filter((r) => {
                 if (roomDistrict !== "ALL" && r.property.district !== roomDistrict) return false;
                 if (roomPropertyFilter !== "ALL" && r.property.id !== roomPropertyFilter) return false;
                 if (roomStatusFilter !== "ALL" && r.status !== roomStatusFilter) return false;
-                const rProfile = resolveRoomFloodProfile(
-                  floodProfiles,
-                  { id: r.id, propertyId: r.property.id, amenities: r.amenities, district: r.property.district },
-                  r.property.id
-                );
-                const activeRep = (floodAlerts?.activeReports || []).find(
-                  (rep) =>
-                    (r.property.id && rep.propertyId === r.property.id) ||
-                    rep.propertyName.toLowerCase() === r.property.name.toLowerCase()
-                );
-                if (!isRoomSafeForVehicle(rProfile, roomVehicleFilter, activeRep?.estimatedCm)) return false;
                 const rType = r.roomType || "PHONG_TRO";
                 if (roomTypeFilter !== "ALL" && rType !== roomTypeFilter) return false;
                 if (roomPriceRange === "UNDER_3M" && r.price >= 3_000_000) return false;
@@ -1195,7 +1232,6 @@ export default function SalesPage() {
                               setRoomPriceRange("ALL");
                               setRoomTypeFilter("ALL");
                               setRoomStatusFilter("ALL");
-                              setRoomVehicleFilter("ALL");
                             }}
                             className="px-3 py-1.5 rounded-lg border border-neutral-300 hover:bg-neutral-50 text-xs text-neutral-700 cursor-pointer"
                           >
@@ -1226,29 +1262,6 @@ export default function SalesPage() {
                           if (!selectedProp) return null;
                           return (
                             <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  const pProf = resolveRoomFloodProfile(
-                                    floodProfiles,
-                                    {
-                                      id: `prop-${selectedProp.id}`,
-                                      propertyId: selectedProp.id,
-                                      district: selectedProp.district,
-                                    },
-                                    selectedProp.id
-                                  );
-                                  setFloodConfigTarget({
-                                    targetType: "PROPERTY",
-                                    targetId: selectedProp.id,
-                                    targetTitle: `${selectedProp.name} (${selectedProp.district})`,
-                                    profile: pProf,
-                                  });
-                                }}
-                                className="px-3 py-2 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-300 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                🛡️ Hồ sơ chống ngập khu vực
-                              </button>
                               <button
                                 type="button"
                                 onClick={() => {
@@ -1364,13 +1377,6 @@ export default function SalesPage() {
                         onChange={setRoomStatusFilter}
                       />
                     </div>
-
-                    <VehicleSafetyFilterBar
-                      value={roomVehicleFilter}
-                      onChange={setRoomVehicleFilter}
-                      matchedCount={filteredRooms.length}
-                      totalCount={crm.rooms.length}
-                    />
                   </div>
 
                   {(() => {
@@ -1402,58 +1408,8 @@ export default function SalesPage() {
                                 : v.reminderMinutes === 1440
                                 ? "Trước 1 ngày"
                                 : "Trước 30 phút";
-                            const floodEval = evaluateViewingFloodRisk({
-                              viewingAt: v.viewingAt,
-                              roomId: v.roomId,
-                              propertyName: v.propertyName || matchedRoom?.property.name,
-                              district: v.district,
-                              weatherList: floodAlerts?.weatherByDistrict || [],
-                              activeReports: floodAlerts?.activeReports || [],
-                              tideInfo: floodAlerts?.tideInfo || null,
-                            });
                             return (
-                              <div
-                                key={v.id}
-                                className={`p-4 rounded-2xl border bg-white shadow-sm space-y-3 ${
-                                  floodEval.level === "CRITICAL"
-                                    ? "border-rose-400 ring-1 ring-rose-300"
-                                    : floodEval.hasWarning
-                                      ? "border-amber-300"
-                                      : "border-indigo-200/80"
-                                }`}
-                              >
-                                {floodEval.hasWarning && (
-                                  <div
-                                    className={`p-2.5 rounded-xl border text-xs flex items-start justify-between gap-2 ${
-                                      floodEval.level === "CRITICAL"
-                                        ? "bg-rose-50 border-rose-300 text-rose-900"
-                                        : floodEval.level === "WARNING"
-                                          ? "bg-amber-50 border-amber-300 text-amber-950"
-                                          : "bg-sky-50 border-sky-200 text-sky-900"
-                                    }`}
-                                  >
-                                    <div className="space-y-0.5">
-                                      <div className="font-extrabold flex items-center gap-1.5">
-                                        {floodEval.level === "WATCH" ? (
-                                          <CloudRain className="w-3.5 h-3.5 text-sky-600 shrink-0" />
-                                        ) : (
-                                          <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0 animate-pulse" />
-                                        )}
-                                        <span>{floodEval.headline}</span>
-                                      </div>
-                                      <div className="text-[11px] opacity-90">{floodEval.detail}</div>
-                                    </div>
-                                    {floodEval.activeReport?.imageUrl && (
-                                      <button
-                                        type="button"
-                                        onClick={() => setPreviewInvoiceUrl(floodEval.activeReport?.imageUrl || null)}
-                                        className="shrink-0 px-2 py-1 rounded-lg bg-white border border-slate-300 text-[10px] font-bold text-indigo-700 cursor-pointer"
-                                      >
-                                        Ảnh ngập
-                                      </button>
-                                    )}
-                                  </div>
-                                )}
+                              <div key={v.id} className="p-4 rounded-2xl border border-amber-200 bg-white shadow-sm space-y-3">
                                 {/* Top badges */}
                                 <div className="flex flex-wrap items-center gap-2">
                                   <span className="px-2.5 py-0.5 rounded-md bg-neutral-950 text-white text-[11px] font-mono font-bold">
@@ -1716,49 +1672,6 @@ export default function SalesPage() {
                         <div className="text-xs text-neutral-500 mt-0.5">
                           {r.property.district} • Tầng {r.floor} • {r.area}m²
                         </div>
-                        <div className="mt-2">
-                          <FloodProfileBadge
-                            compact
-                            profile={resolveRoomFloodProfile(
-                              floodProfiles,
-                              {
-                                id: r.id,
-                                propertyId: r.property.id,
-                                amenities: r.amenities,
-                                district: r.property.district,
-                              },
-                              r.property.id
-                            )}
-                            activeReport={(floodAlerts?.activeReports || []).find(
-                              (rep) =>
-                                (r.property.id && rep.propertyId === r.property.id) ||
-                                rep.propertyName.toLowerCase() === r.property.name.toLowerCase()
-                            )}
-                            onEditClick={
-                              currentUserRole === "ADMIN" || Boolean(userPermissions?.rooms?.edit)
-                                ? () => {
-                                    const prof = resolveRoomFloodProfile(
-                                      floodProfiles,
-                                      {
-                                        id: r.id,
-                                        propertyId: r.property.id,
-                                        amenities: r.amenities,
-                                        district: r.property.district,
-                                      },
-                                      r.property.id
-                                    );
-                                    setFloodConfigTarget({
-                                      targetType: "ROOM",
-                                      targetId: r.id,
-                                      targetTitle: `${r.property.name} — ${r.roomNumber}`,
-                                      profile: prof,
-                                      hasRoomOverride: Boolean(floodProfiles.byRoom[r.id]),
-                                    });
-                                  }
-                                : undefined
-                            }
-                          />
-                        </div>
                         {activeContract && (
                           <div className="mt-2 px-2.5 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-neutral-800">
                             {r.status === "RESERVED" ? "Đặt cọc:" : "Người thuê:"}{" "}
@@ -1840,7 +1753,7 @@ export default function SalesPage() {
                             email: c.email || "",
                             idCard: c.idCard || "",
                             source: c.source,
-                            status: c.status,
+                            status: c.status || "ACTIVE",
                             note: c.note || "",
                           });
                         }}
@@ -2404,48 +2317,6 @@ export default function SalesPage() {
                     <MapPin className="w-3.5 h-3.5" /> Chỉ đường Google Maps <ExternalLink className="w-3 h-3" />
                   </a>
                 </div>
-                <div className="sm:col-span-2 pt-2 border-t border-neutral-200">
-                  <FloodProfileBadge
-                    profile={resolveRoomFloodProfile(
-                      floodProfiles,
-                      {
-                        id: selectedRoom.id,
-                        propertyId: selectedRoom.property.id,
-                        amenities: selectedRoom.amenities,
-                        district: selectedRoom.property.district,
-                      },
-                      selectedRoom.property.id
-                    )}
-                    activeReport={(floodAlerts?.activeReports || []).find(
-                      (rep) =>
-                        (selectedRoom.property.id && rep.propertyId === selectedRoom.property.id) ||
-                        rep.propertyName.toLowerCase() === selectedRoom.property.name.toLowerCase()
-                    )}
-                    onEditClick={
-                      currentUserRole === "ADMIN" || Boolean(userPermissions?.rooms?.edit)
-                        ? () => {
-                            const prof = resolveRoomFloodProfile(
-                              floodProfiles,
-                              {
-                                id: selectedRoom.id,
-                                propertyId: selectedRoom.property.id,
-                                amenities: selectedRoom.amenities,
-                                district: selectedRoom.property.district,
-                              },
-                              selectedRoom.property.id
-                            );
-                            setFloodConfigTarget({
-                              targetType: "ROOM",
-                              targetId: selectedRoom.id,
-                              targetTitle: `${selectedRoom.property.name} — ${selectedRoom.roomNumber}`,
-                              profile: prof,
-                              hasRoomOverride: Boolean(floodProfiles.byRoom[selectedRoom.id]),
-                            });
-                          }
-                        : undefined
-                    }
-                  />
-                </div>
               </div>
 
               {(selectedRoom.status === "RENTED" || selectedRoom.status === "RESERVED") && selectedRoom.contracts?.[0] ? (
@@ -2860,27 +2731,6 @@ export default function SalesPage() {
                       onChange={(e) => setViewingForm({ ...viewingForm, viewingAt: e.target.value })}
                       className="w-full border border-neutral-300 rounded-lg px-3 py-2 text-sm bg-white"
                     />
-                    {previewRoom && (() => {
-                      const checkRisk = evaluateViewingFloodRisk({
-                        viewingAt: viewingForm.viewingAt,
-                        roomId: previewRoom.id,
-                        propertyName: previewRoom.property.name,
-                        district: previewRoom.property.district,
-                        weatherList: floodAlerts?.weatherByDistrict || [],
-                        activeReports: floodAlerts?.activeReports || [],
-                        tideInfo: floodAlerts?.tideInfo || null,
-                      });
-                      if (!checkRisk.hasWarning) return null;
-                      return (
-                        <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 space-y-0.5">
-                          <div className="font-bold flex items-center gap-1.5 text-rose-700">
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                            <span>{checkRisk.headline}</span>
-                          </div>
-                          <div>{checkRisk.detail}</div>
-                        </div>
-                      );
-                    })()}
                   </div>
 
                   {/* 4. Người dẫn khách (Sales Offline) */}
@@ -3175,6 +3025,118 @@ export default function SalesPage() {
           </div>
         )}
 
+        {/* Modal Sửa Hợp đồng & Tiền cọc */}
+        {editingContract && (
+          <div className="fixed inset-0 z-[60] bg-black/55 flex items-center justify-center p-4" onClick={() => setEditingContract(null)}>
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-neutral-900">
+                    Sửa Hợp đồng — {editingContract.contractCode}
+                  </h3>
+                  <p className="text-xs text-neutral-500 mt-0.5">
+                    {editingContract.customer.fullName} • {editingContract.room.property.name} — {editingContract.room.roomNumber}
+                  </p>
+                </div>
+                <button type="button" onClick={() => setEditingContract(null)} className="p-1 hover:bg-neutral-100 rounded-lg cursor-pointer">
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveContractEdit} className="space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-semibold text-neutral-700 mb-1">Thời hạn (tháng)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={editContractForm.durationMonths}
+                      onChange={(e) => setEditContractForm({ ...editContractForm, durationMonths: e.target.value })}
+                      className="w-full border border-neutral-300 rounded-lg px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-neutral-700 mb-1">Trạng thái HĐ</label>
+                    <select
+                      value={editContractForm.status}
+                      onChange={(e) => setEditContractForm({ ...editContractForm, status: e.target.value })}
+                      className="w-full border border-neutral-300 rounded-lg px-3 py-2 bg-white"
+                    >
+                      <option value="ACTIVE">Đã thuê / Ký HĐ (ACTIVE)</option>
+                      <option value="RESERVED">Đã đặt cọc (RESERVED)</option>
+                      <option value="COMPLETED">Hoàn tất (COMPLETED)</option>
+                      <option value="FORFEITED">Hủy cọc (FORFEITED)</option>
+                      <option value="CANCELLED">Đã hủy (CANCELLED)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-neutral-700 mb-1">Giá thuê / tháng (VNĐ)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      value={editContractForm.monthlyRent}
+                      onChange={(e) => setEditContractForm({ ...editContractForm, monthlyRent: e.target.value })}
+                      className="w-full border border-neutral-300 rounded-lg px-3 py-2"
+                    />
+                  </div>
+                  <div>
+                    <label className="block font-semibold text-neutral-700 mb-1">Tiền cọc (VNĐ)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      required
+                      value={editContractForm.depositAmount}
+                      onChange={(e) => setEditContractForm({ ...editContractForm, depositAmount: e.target.value })}
+                      className="w-full border border-neutral-300 rounded-lg px-3 py-2"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-neutral-700 mb-1">Tỷ lệ hoa hồng công ty (%)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={editContractForm.companyCommissionPct}
+                    onChange={(e) => setEditContractForm({ ...editContractForm, companyCommissionPct: e.target.value })}
+                    className="w-full border border-neutral-300 rounded-lg px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-neutral-700 mb-1">Ghi chú</label>
+                  <textarea
+                    rows={2}
+                    value={editContractForm.note}
+                    onChange={(e) => setEditContractForm({ ...editContractForm, note: e.target.value })}
+                    className="w-full border border-neutral-300 rounded-lg px-3 py-2"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingContract(null)}
+                    className="px-4 py-2 rounded-xl border border-neutral-300 text-neutral-700 font-semibold cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingContractEdit}
+                    className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 text-white font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    {savingContractEdit ? "Đang lưu..." : "Lưu thay đổi"}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
+
         {/* Modal Xem chi tiết Hợp đồng & Tiền cọc */}
         {selectedContract && (() => {
           const c = selectedContract;
@@ -3208,9 +3170,25 @@ export default function SalesPage() {
                       Ngày lập: {formatDate(c.signedDate)} • Thời hạn: {c.durationMonths} tháng
                     </div>
                   </div>
-                  <button onClick={() => setSelectedContract(null)} className="p-1 hover:bg-neutral-100 rounded-lg cursor-pointer">
-                    <X className="w-5 h-5" />
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => openEditContract(c)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-medium cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Sửa
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteContract(c)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-medium cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Xóa
+                    </button>
+                    <button onClick={() => setSelectedContract(null)} className="p-1 hover:bg-neutral-100 rounded-lg cursor-pointer">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-neutral-50 p-4 rounded-xl border border-neutral-200">
@@ -3792,18 +3770,6 @@ export default function SalesPage() {
           title="File PDF hóa đơn / Chứng từ minh chứng"
           onClose={() => setPreviewInvoiceUrl(null)}
         />
-        {floodConfigTarget && (
-          <FloodProfileConfigModal
-            open={Boolean(floodConfigTarget)}
-            targetType={floodConfigTarget.targetType}
-            targetId={floodConfigTarget.targetId}
-            targetTitle={floodConfigTarget.targetTitle}
-            initialProfile={floodConfigTarget.profile}
-            hasRoomOverride={floodConfigTarget.hasRoomOverride}
-            onClose={() => setFloodConfigTarget(null)}
-            onSaved={loadData}
-          />
-        )}
 
         {deleteRoomPreview && (
           <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4">
