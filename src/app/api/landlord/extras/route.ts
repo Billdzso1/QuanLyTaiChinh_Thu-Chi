@@ -449,6 +449,7 @@ export async function POST(request: Request) {
     const toEmail = String(body.email || "").trim();
     const subject = String(body.subject || "Thông báo Tiền phòng & Điện Nước NDAHOME");
     const textBody = String(body.message || "");
+    const customHtml = body.html ? String(body.html) : "";
     const qrUrl = body.qrUrl ? String(body.qrUrl) : "";
     let emailSent = false;
     const smtpUser = process.env.SMTP_USER;
@@ -463,7 +464,9 @@ export async function POST(request: Request) {
           from: `"NDAHOME Phòng Trọ" <${smtpUser}>`,
           to: toEmail,
           subject,
-          html: `
+          html:
+            customHtml ||
+            `
             <div style="font-family: Arial, sans-serif; max-width: 540px; margin: auto; border: 1px solid #6366f1; border-radius: 12px; padding: 20px;">
               <h2 style="margin-top:0; color:#1e1b4b;">${subject}</h2>
               <pre style="white-space: pre-wrap; font-family: Arial, sans-serif; font-size: 13px; line-height: 1.5; color: #334155;">${textBody}</pre>
