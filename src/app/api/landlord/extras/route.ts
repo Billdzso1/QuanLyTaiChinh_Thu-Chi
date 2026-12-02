@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import path from "path";
+import { readFile } from "fs/promises";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/permissionsServer";
-import { getKvJson, getKvJsonWithFallback, setKvJson } from "@/lib/dbStore";
+import { getDbFile, getKvJson, getKvJsonWithFallback, setKvJson } from "@/lib/dbStore";
 import {
   calculateTieredCost,
   DEFAULT_TIERED_PRICING,
@@ -456,6 +457,56 @@ export async function POST(request: Request) {
     const smtpPass = process.env.SMTP_PASS;
     if (smtpUser && smtpPass && toEmail) {
       try {
+        let finalHtml =
+          customHtml ||
+          `
+            <div style="font-family: Arial, sans-serif; max-width: 540px; margin: auto; border: 1px solid #6366f1; border-radius: 12px; padding: 20px;">
+              <h2 style="margin-top:0; color:#1e1b4b;">${subject}</h2>
+              <pre style="white-space: pre-wrap; font-family: Arial, sans-serif; font-size: 13px; line-height: 1.5; color: #334155;">${textBody}</pre>
+              ${qrUrl ? `<div style="margin-top: 14px; text-align: center;"><img src="${qrUrl}" alt="VietQR" style="width: 180px; height: 180px; border: 1px solid #cbd5e1; border-radius: 8px;" /></div>` : ""}
+            </div>
+          `;
+
+        const attachments: { filename: string; content: Buffer; contentType: string; cid: string }[] = [];
+        const srcMatches = Array.from(finalHtml.matchAll(/src="([^"]+)"/g));
+        let cidIdx = 0;
+        for (const m of srcMatches) {
+          const rawSrc = m[1];
+          if (rawSrc.startsWith("cid:") || rawSrc.startsWith("https://img.vietqr.io")) continue;
+
+          const uploadMatch = rawSrc.match(/\/api\/upload\?file=([^&"']+)/);
+          const dataMatch = rawSrc.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+
+          let fileBuf: Buffer | null = null;
+          let mimeType = "image/jpeg";
+          let filename = `meter_${cidIdx}.jpg`;
+
+          if (uploadMatch) {
+            const safeName = path.basename(decodeURIComponent(uploadMatch[1]));
+            const dbFile = await getDbFile(safeName).catch(() => null);
+            if (dbFile) {
+              fileBuf = dbFile.data;
+              mimeType = dbFile.mimeType || mimeType;
+              filename = safeName;
+            } else {
+              const diskBuf = await readFile(path.join(process.cwd(), "data", "uploads", safeName)).catch(() => null);
+              if (diskBuf) {
+                fileBuf = diskBuf;
+                filename = safeName;
+              }
+            }
+          } else if (dataMatch) {
+            mimeType = dataMatch[1];
+            fileBuf = Buffer.from(dataMatch[2], "base64");
+          }
+
+          if (fileBuf) {
+            const cid = `ndahome_meter_${cidIdx++}`;
+            attachments.push({ filename, content: fileBuf, contentType: mimeType, cid });
+            finalHtml = finalHtml.replaceAll(`src="${rawSrc}"`, `src="cid:${cid}"`);
+          }
+        }
+
         const transporter = nodemailer.createTransport({
           service: "gmail",
           auth: { user: smtpUser, pass: smtpPass },
@@ -464,15 +515,8 @@ export async function POST(request: Request) {
           from: `"NDAHOME Phòng Trọ" <${smtpUser}>`,
           to: toEmail,
           subject,
-          html:
-            customHtml ||
-            `
-            <div style="font-family: Arial, sans-serif; max-width: 540px; margin: auto; border: 1px solid #6366f1; border-radius: 12px; padding: 20px;">
-              <h2 style="margin-top:0; color:#1e1b4b;">${subject}</h2>
-              <pre style="white-space: pre-wrap; font-family: Arial, sans-serif; font-size: 13px; line-height: 1.5; color: #334155;">${textBody}</pre>
-              ${qrUrl ? `<div style="margin-top: 14px; text-align: center;"><img src="${qrUrl}" alt="VietQR" style="width: 180px; height: 180px; border: 1px solid #cbd5e1; border-radius: 8px;" /></div>` : ""}
-            </div>
-          `,
+          html: finalHtml,
+          attachments,
         });
         emailSent = true;
       } catch (err) {
