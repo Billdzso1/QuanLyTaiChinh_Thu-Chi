@@ -65,6 +65,28 @@ function resolveImgSrc(url?: string | null): string {
   return url;
 }
 
+function sanitizeFilePart(s: string): string {
+  return s
+    .trim()
+    .replaceAll("/", "-")
+    .replace(/[\\:*?"<>|]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function buildUtilityBillPdfFileName(data: UtilityBillPrintData): string {
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, "0");
+  const mm = String(now.getMonth() + 1).padStart(2, "0");
+  const yyyy = now.getFullYear();
+  const exportDate = `${dd}-${mm}-${yyyy}`;
+
+  const tenantPart = sanitizeFilePart(data.tenantName || "Khach thue");
+  const addrRaw = [data.address, data.district].filter(Boolean).join(", ").trim() || data.roomLabel;
+  const addressPart = sanitizeFilePart(addrRaw || "Phong tro");
+  return `${tenantPart}_${addressPart}_${exportDate}`;
+}
+
 export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
   const elecDiff = Math.max(0, data.newElectric - data.oldElectric);
   const elecCost = data.elecCost !== undefined ? data.elecCost : elecDiff * data.electricRate;
@@ -108,7 +130,7 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
 <html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <title>Hoa_Don_Dien_Nuoc_${esc(data.monthKey)}_${esc(data.roomLabel)}</title>
+  <title>${esc(buildUtilityBillPdfFileName(data))}</title>
   <style>
     @page { size: A4 portrait; margin: 11mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
@@ -321,9 +343,18 @@ export function printUtilityBillPdf(data: UtilityBillPrintData) {
   doc.close();
 
   setTimeout(() => {
+    const prevTitle = document.title;
+    const pdfTitle = buildUtilityBillPdfFileName(data);
+    document.title = pdfTitle;
+    const restoreTitle = () => {
+      document.title = prevTitle;
+    };
+    window.addEventListener("afterprint", restoreTitle, { once: true });
+
     iframe.contentWindow?.focus();
     iframe.contentWindow?.print();
     setTimeout(() => {
+      restoreTitle();
       if (document.body.contains(iframe)) document.body.removeChild(iframe);
     }, 3000);
   }, 450);
