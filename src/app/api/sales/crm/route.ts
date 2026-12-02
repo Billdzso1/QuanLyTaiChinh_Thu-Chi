@@ -55,7 +55,7 @@ function maskIdCard(idCard?: string | null): string | null {
   return `****${s.slice(-4)}`;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const canView =
@@ -63,6 +63,39 @@ export async function GET() {
     (await hasPermission(user.id, user.role, "rooms", "view", user.employmentType));
   if (!canView) {
     return NextResponse.json({ error: "Bạn không có quyền xem phân hệ Sales / Phòng." }, { status: 403 });
+  }
+
+  const { searchParams } = new URL(request.url);
+  if (searchParams.get("entity") === "ROOM_DELETE_PREVIEW") {
+    const roomId = searchParams.get("id");
+    if (!roomId) {
+      return NextResponse.json({ error: "Missing room id" }, { status: 400 });
+    }
+    const [contracts, allUtilities] = await Promise.all([
+      prisma.contract.findMany({
+        where: { roomId },
+        orderBy: { signedDate: "desc" },
+        include: {
+          customer: { select: { fullName: true, phone: true } },
+          sales: { select: { fullName: true } },
+          deposits: { select: { totalDeposit: true, collectedAmount: true, collectionStatus: true } },
+        },
+      }),
+      getKvJsonWithFallback<{
+        id: string;
+        roomId: string;
+        monthKey: string;
+        totalAmount: number;
+        isPaid: boolean;
+        oldElectric: number;
+        newElectric: number;
+        oldWater: number;
+        newWater: number;
+      }[]>("landlord_landlord-utilities", path.join(process.cwd(), "data", "landlord-utilities.json"), []),
+    ]);
+
+    const utilities = allUtilities.filter((u) => u.roomId === roomId);
+    return NextResponse.json({ contracts, utilities });
   }
 
   const isSales = user.role === "SALES";
@@ -423,6 +456,21 @@ export async function DELETE(request: Request) {
       }
       await tx.room.delete({ where: { id } });
     });
+
+    try {
+      const utilitiesFile = path.join(process.cwd(), "data", "landlord-utilities.json");
+      const allUtilities = await getKvJsonWithFallback<{ roomId: string }[]>(
+        "landlord_landlord-utilities",
+        utilitiesFile,
+        []
+      );
+      const filteredUtilities = allUtilities.filter((u) => u.roomId !== id);
+      if (filteredUtilities.length !== allUtilities.length) {
+        await setKvJson("landlord_landlord-utilities", filteredUtilities);
+      }
+    } catch {
+      // ignore utility cleanup error
+    }
 
     return NextResponse.json({ ok: true, deletedContracts: contractIds.length });
   }

@@ -290,6 +290,32 @@ export default function SalesPage() {
     note: "",
   });
   const [uploadingRoomImg, setUploadingRoomImg] = useState(false);
+  const [deleteRoomPreview, setDeleteRoomPreview] = useState<{
+    roomId: string;
+    roomLabel: string;
+    loading: boolean;
+    deleting: boolean;
+    contracts: {
+      id: string;
+      contractCode: string;
+      status: string;
+      monthlyRent: number;
+      depositAmount: number;
+      startDate: string;
+      endDate: string;
+      customer?: { fullName: string; phone?: string };
+    }[];
+    utilities: {
+      id: string;
+      monthKey: string;
+      totalAmount: number;
+      isPaid: boolean;
+      oldElectric: number;
+      newElectric: number;
+      oldWater: number;
+      newWater: number;
+    }[];
+  } | null>(null);
   const [roomForm, setRoomForm] = useState({
     propertyId: "",
     propertyName: "",
@@ -473,19 +499,49 @@ export default function SalesPage() {
   }
 
   async function handleDeleteRoom(roomId: string) {
-    if (
-      !window.confirm(
-        "Bạn chắc chắn muốn xóa phòng trọ này?\n(Lưu ý: Mọi hợp đồng & lịch sử thu cọc gắn với phòng này cũng sẽ bị xóa theo.)"
-      )
-    )
-      return;
+    const roomLabel = selectedRoom
+      ? `${selectedRoom.property.name} — ${selectedRoom.roomNumber}`
+      : "Phòng trọ";
     setRoomError("");
-    const res = await fetch(`/api/sales/crm?entity=ROOM&id=${roomId}`, { method: "DELETE" });
+    setDeleteRoomPreview({
+      roomId,
+      roomLabel,
+      loading: true,
+      deleting: false,
+      contracts: [],
+      utilities: [],
+    });
+    try {
+      const res = await fetch(`/api/sales/crm?entity=ROOM_DELETE_PREVIEW&id=${roomId}`);
+      const d = await res.json().catch(() => ({}));
+      setDeleteRoomPreview((prev) =>
+        prev && prev.roomId === roomId
+          ? {
+              ...prev,
+              loading: false,
+              contracts: Array.isArray(d.contracts) ? d.contracts : [],
+              utilities: Array.isArray(d.utilities) ? d.utilities : [],
+            }
+          : prev
+      );
+    } catch {
+      setDeleteRoomPreview((prev) => (prev && prev.roomId === roomId ? { ...prev, loading: false } : prev));
+    }
+  }
+
+  async function confirmDeleteRoom() {
+    if (!deleteRoomPreview) return;
+    const targetId = deleteRoomPreview.roomId;
+    setDeleteRoomPreview((prev) => (prev ? { ...prev, deleting: true } : prev));
+    setRoomError("");
+    const res = await fetch(`/api/sales/crm?entity=ROOM&id=${targetId}`, { method: "DELETE" });
     if (res.ok) {
+      setDeleteRoomPreview(null);
       setSelectedRoom(null);
       loadData();
     } else {
-      const d = await res.json();
+      const d = await res.json().catch(() => ({}));
+      setDeleteRoomPreview(null);
       setRoomError(d.error || "Không thể xóa phòng");
     }
   }
@@ -3747,6 +3803,138 @@ export default function SalesPage() {
             onClose={() => setFloodConfigTarget(null)}
             onSaved={loadData}
           />
+        )}
+
+        {deleteRoomPreview && (
+          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4">
+            <div className="w-full max-w-2xl rounded-2xl bg-white border border-neutral-200 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+              <div className="flex items-center justify-between px-5 py-4 border-b border-rose-100 bg-rose-50/70">
+                <div>
+                  <h3 className="text-sm font-bold text-rose-900">
+                    Xác nhận xóa phòng — {deleteRoomPreview.roomLabel}
+                  </h3>
+                  <p className="text-xs text-rose-700 mt-0.5">
+                    Kiểm tra lại hợp đồng và hóa đơn điện nước gắn với phòng trước khi quyết định xóa.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setDeleteRoomPreview(null)}
+                  className="p-1.5 rounded-lg text-neutral-500 hover:bg-rose-100 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 overflow-y-auto space-y-4 text-xs">
+                {deleteRoomPreview.loading ? (
+                  <div className="py-8 text-center text-neutral-500 font-medium">
+                    Đang tải danh sách hợp đồng &amp; hóa đơn điện nước của phòng...
+                  </div>
+                ) : (
+                  <>
+                    <div className="space-y-2">
+                      <div className="font-bold text-neutral-900 flex items-center justify-between">
+                        <span>1. Hợp đồng thuê phòng ({deleteRoomPreview.contracts.length})</span>
+                      </div>
+                      {deleteRoomPreview.contracts.length === 0 ? (
+                        <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 text-neutral-500">
+                          Phòng này chưa có hợp đồng nào.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {deleteRoomPreview.contracts.map((c) => (
+                            <div
+                              key={c.id}
+                              className="p-3 rounded-xl border border-amber-200 bg-amber-50/40 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <div>
+                                <div className="font-bold text-neutral-900">
+                                  {c.contractCode} • {c.customer?.fullName || "Khách thuê"}{" "}
+                                  {c.customer?.phone ? `(${c.customer.phone})` : ""}
+                                </div>
+                                <div className="text-[11px] text-neutral-600 mt-0.5">
+                                  Giá thuê: {formatVND(c.monthlyRent)} • Cọc: {formatVND(c.depositAmount)} •{" "}
+                                  {new Date(c.startDate).toLocaleDateString("vi-VN")} →{" "}
+                                  {new Date(c.endDate).toLocaleDateString("vi-VN")}
+                                </div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white border border-amber-300 text-amber-800">
+                                {c.status}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="font-bold text-neutral-900 flex items-center justify-between">
+                        <span>2. Hóa đơn Điện – Nước ({deleteRoomPreview.utilities.length})</span>
+                      </div>
+                      {deleteRoomPreview.utilities.length === 0 ? (
+                        <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 text-neutral-500">
+                          Phòng này chưa có hóa đơn điện nước nào.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {deleteRoomPreview.utilities.map((u) => (
+                            <div
+                              key={u.id}
+                              className="p-3 rounded-xl border border-sky-200 bg-sky-50/40 flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <div>
+                                <div className="font-bold text-neutral-900">
+                                  Kỳ tháng {u.monthKey} — Tổng: {formatVND(u.totalAmount)}
+                                </div>
+                                <div className="text-[11px] text-neutral-600 mt-0.5">
+                                  Điện: {u.oldElectric} → {u.newElectric} • Nước: {u.oldWater} → {u.newWater}
+                                </div>
+                              </div>
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                  u.isPaid
+                                    ? "bg-emerald-100 text-emerald-800"
+                                    : "bg-amber-100 text-amber-800"
+                                }`}
+                              >
+                                {u.isPaid ? "Đã thu" : "Chưa thu"}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {(deleteRoomPreview.contracts.length > 0 || deleteRoomPreview.utilities.length > 0) && (
+                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 font-medium">
+                        Lưu ý: Nếu bấm <strong>Xác nhận xóa</strong>, phòng này cùng toàn bộ hợp đồng, phiếu cọc và hóa đơn điện nước ở trên sẽ bị xóa khỏi hệ thống.
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+
+              <div className="px-5 py-3 border-t border-neutral-100 bg-neutral-50 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDeleteRoomPreview(null)}
+                  disabled={deleteRoomPreview.deleting}
+                  className="px-4 py-2 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 text-xs font-bold cursor-pointer"
+                >
+                  Hủy (Giữ lại)
+                </button>
+                <button
+                  type="button"
+                  onClick={confirmDeleteRoom}
+                  disabled={deleteRoomPreview.loading || deleteRoomPreview.deleting}
+                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer"
+                >
+                  {deleteRoomPreview.deleting ? "Đang xóa..." : "Xác nhận xóa phòng"}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </AppShell>
