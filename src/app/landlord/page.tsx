@@ -766,18 +766,16 @@ export default function LandlordPortalPage() {
                   key={t.id}
                   type="button"
                   onClick={() => setTab(t.id as typeof tab)}
-                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                    active
-                      ? "bg-indigo-600 text-white shadow-sm shadow-md"
-                      : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
-                  }`}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${active
+                    ? "bg-indigo-600 text-white shadow-sm shadow-md"
+                    : "text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900"
+                    }`}
                 >
                   {t.icon}
                   <span>{t.label}</span>
                   <span
-                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${
-                      active ? "bg-amber-400/20 text-amber-300" : "bg-neutral-200/70 text-neutral-700"
-                    }`}
+                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-extrabold ${active ? "bg-amber-400/20 text-amber-300" : "bg-neutral-200/70 text-neutral-700"
+                      }`}
                   >
                     {t.count}
                   </span>
@@ -1238,9 +1236,8 @@ export default function LandlordPortalPage() {
                 issues.map((iss) => (
                   <div
                     key={iss.id}
-                    className={`bg-white rounded-2xl border border-neutral-200 border-l-4 ${
-                      iss.status === "DONE" ? "border-l-emerald-500" : "border-l-rose-500"
-                    } p-4 flex items-center justify-between gap-3 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-lg`}
+                    className={`bg-white rounded-2xl border border-neutral-200 border-l-4 ${iss.status === "DONE" ? "border-l-emerald-500" : "border-l-rose-500"
+                      } p-4 flex items-center justify-between gap-3 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:shadow-lg`}
                   >
                     <div>
                       <div className="font-bold text-sm text-neutral-900">{iss.title}</div>
@@ -1258,11 +1255,10 @@ export default function LandlordPortalPage() {
                         });
                         loadData();
                       }}
-                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 cursor-pointer transition ${
-                        iss.status === "DONE"
-                          ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
-                          : "bg-rose-100 text-rose-700 hover:bg-rose-200"
-                      }`}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 cursor-pointer transition ${iss.status === "DONE"
+                        ? "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"
+                        : "bg-rose-100 text-rose-700 hover:bg-rose-200"
+                        }`}
                     >
                       {iss.status === "DONE" ? "Đã sửa xong" : "Đang xử lý"}
                     </button>
@@ -1725,13 +1721,12 @@ export default function LandlordPortalPage() {
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-sm font-extrabold text-amber-700">{c.contractCode}</span>
                       <span
-                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
-                          isForfeited
-                            ? "bg-rose-100 text-rose-700"
-                            : isReserved
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-emerald-100 text-emerald-700"
-                        }`}
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${isForfeited
+                          ? "bg-rose-100 text-rose-700"
+                          : isReserved
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-emerald-100 text-emerald-700"
+                          }`}
                       >
                         {isForfeited
                           ? "Đã hủy cọc"

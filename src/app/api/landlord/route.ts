@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { logAudit } from "@/lib/audit";
 import { requirePermission } from "@/lib/permissionsServer";
 import { signTenantQrToken } from "@/lib/tenantQr";
+import { findDuplicateRoom, normalizeRoomKey } from "@/lib/roomUtils";
 
 function normalizeText(s?: string | null): string {
   return String(s || "").trim().toLowerCase();
@@ -153,10 +154,22 @@ export async function POST(request: Request) {
     const prop = await prisma.property.findUnique({ where: { id: String(body.propertyId) } });
     if (!prop) return NextResponse.json({ error: "Không tìm thấy khu nhà" }, { status: 404 });
 
+    const roomNumber = String(body.roomNumber || "").trim();
+    if (!roomNumber) {
+      return NextResponse.json({ error: "Vui lòng nhập số phòng" }, { status: 400 });
+    }
+    const dup = await findDuplicateRoom(prop.id, roomNumber);
+    if (dup) {
+      return NextResponse.json(
+        { error: `Phòng "${dup.roomNumber}" đã tồn tại trong khu nhà "${prop.name}". Vui lòng kiểm tra hoặc chỉnh sửa phòng có sẵn.` },
+        { status: 409 }
+      );
+    }
+
     const created = await prisma.room.create({
       data: {
         propertyId: prop.id,
-        roomNumber: String(body.roomNumber || "").trim(),
+        roomNumber,
         roomType: String(body.roomType || "PHONG_TRO"),
         floor: Number(body.floor || 1),
         area: Number(body.area || 25),
@@ -213,7 +226,24 @@ export async function POST(request: Request) {
       prop = createdProp;
     }
 
-    const autoRoomNumber = `P.${String((prop.rooms?.length || 0) + 1).padStart(2, "0")}`;
+    if (manualRoomNumber) {
+      const dup = await findDuplicateRoom(prop.id, manualRoomNumber);
+      if (dup) {
+        return NextResponse.json(
+          { error: `Phòng "${dup.roomNumber}" đã tồn tại trong khu nhà "${prop.name}". Vui lòng chọn số phòng khác.` },
+          { status: 409 }
+        );
+      }
+    }
+
+    const existingKeys = new Set((prop.rooms || []).map((r) => normalizeRoomKey(r.roomNumber)));
+    let nextIdx = (prop.rooms?.length || 0) + 1;
+    let autoRoomNumber = `P.${String(nextIdx).padStart(2, "0")}`;
+    while (existingKeys.has(normalizeRoomKey(autoRoomNumber))) {
+      nextIdx += 1;
+      autoRoomNumber = `P.${String(nextIdx).padStart(2, "0")}`;
+    }
+
     const createdRoom = await prisma.room.create({
       data: {
         propertyId: prop.id,

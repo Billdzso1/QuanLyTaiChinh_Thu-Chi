@@ -134,32 +134,32 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
   <style>
     @page { size: A4 portrait; margin: 11mm; }
     * { box-sizing: border-box; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
-    body { font-family: "Segoe UI", Arial, sans-serif; color: #0f172a; margin: 0; padding: 0; font-size: 12.5px; line-height: 1.45; background: #fff; }
-    .sheet { border: 2px solid #1e1b4b; border-radius: 14px; padding: 20px 22px; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid #4f46e5; padding-bottom: 12px; margin-bottom: 14px; }
-    .title { font-size: 18px; font-weight: 800; text-transform: uppercase; margin: 0; color: #1e1b4b; letter-spacing: 0.2px; }
-    .sub { font-size: 12px; color: #475569; margin-top: 3px; }
-    .badge { background: ${data.isPaid ? "#dcfce7" : "#fef3c7"}; color: ${data.isPaid ? "#166534" : "#92400e"}; border: 1px solid ${data.isPaid ? "#86efac" : "#fcd34d"}; padding: 5px 12px; border-radius: 999px; font-weight: 800; font-size: 11px; white-space: nowrap; }
+    body { font-family: "Segoe UI", Arial, sans-serif; color: #1f2937; margin: 0; padding: 0; font-size: 12.5px; line-height: 1.45; background: #ffffff; }
+    .sheet { background: #ffffff; border: 2px solid #e5c97b; border-radius: 14px; padding: 20px 22px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border-bottom: 2px solid #e5c158; padding-bottom: 12px; margin-bottom: 14px; }
+    .title { font-size: 18px; font-weight: 800; text-transform: uppercase; margin: 0; color: #78350f; letter-spacing: 0.2px; }
+    .sub { font-size: 12px; color: #57534e; margin-top: 3px; }
+    .badge { background: ${data.isPaid ? "#dcfce7" : "#fef9c3"}; color: ${data.isPaid ? "#166534" : "#854d0e"}; border: 1px solid ${data.isPaid ? "#86efac" : "#fde047"}; padding: 5px 12px; border-radius: 999px; font-weight: 800; font-size: 11px; white-space: nowrap; }
     .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
-    .info-card { background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 10px 12px; }
-    .info-card-title { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #4338ca; margin-bottom: 4px; letter-spacing: 0.3px; }
-    .info-row { font-size: 12px; color: #334155; margin-top: 2px; }
+    .info-card { background: #fffdf7; border: 1px solid #f3e2b3; border-radius: 10px; padding: 10px 12px; }
+    .info-card-title { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #92400e; margin-bottom: 4px; letter-spacing: 0.3px; }
+    .info-row { font-size: 12px; color: #374151; margin-top: 2px; }
     table { width: 100%; border-collapse: collapse; margin: 12px 0; }
-    th, td { border: 1px solid #cbd5e1; padding: 8px 11px; text-align: left; }
-    th { background: #1e1b4b; font-size: 11.5px; color: #e0f2fe; font-weight: 700; }
+    th, td { border: 1px solid #e7d9b4; padding: 8px 11px; text-align: left; }
+    th { background: #fef3c7; font-size: 11.5px; color: #78350f; font-weight: 800; }
     .right { text-align: right; font-weight: 700; }
-    .total-row td { background: #eef2ff; font-size: 14.5px; font-weight: 800; color: #312e81; border-top: 2px solid #4f46e5; }
-    .meters-section { margin-top: 14px; border: 1px solid #cbd5e1; border-radius: 12px; padding: 12px; background: #f8fafc; }
-    .meters-heading { font-size: 12px; font-weight: 800; color: #0f172a; text-transform: uppercase; margin-bottom: 8px; }
+    .total-row td { background: #fffbeb; font-size: 14.5px; font-weight: 800; color: #78350f; border-top: 2px solid #e5c158; }
+    .meters-section { margin-top: 14px; border: 1px solid #f3e2b3; border-radius: 12px; padding: 12px; background: #fffdf7; }
+    .meters-heading { font-size: 12px; font-weight: 800; color: #78350f; text-transform: uppercase; margin-bottom: 8px; }
     .meter-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
     .meter-pair:last-child { margin-bottom: 0; }
-    .meter-box { background: #ffffff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px; text-align: center; }
-    .meter-caption { font-size: 11px; font-weight: 700; color: #334155; margin-bottom: 6px; }
-    .meter-img-wrap { width: 100%; height: 200px; display: flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px solid #e2e8f0; background: #f8fafc; }
+    .meter-box { background: #ffffff; border: 1px solid #f3e2b3; border-radius: 10px; padding: 8px; text-align: center; }
+    .meter-caption { font-size: 11px; font-weight: 700; color: #44403c; margin-bottom: 6px; }
+    .meter-img-wrap { width: 100%; height: 200px; display: flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px solid #f3e8c8; background: #fffdf9; }
     .meter-img { display: block; width: auto; height: auto; max-width: 100%; max-height: 196px; }
-    .meter-empty { width: 100%; height: 135px; display: flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px dashed #cbd5e1; background: #f8fafc; color: #94a3b8; font-size: 11px; }
-    .qr-box { display: flex; align-items: center; gap: 16px; border: 1.5px solid #0284c7; background: #f0f9ff; border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
-    .qr-img { width: 116px; height: 116px; background: #fff; border-radius: 8px; padding: 4px; border: 1px solid #bae6fd; object-fit: contain; }
+    .meter-empty { width: 100%; height: 135px; display: flex; align-items: center; justify-content: center; border-radius: 7px; border: 1px dashed #e5c97b; background: #fffdf9; color: #a8a29e; font-size: 11px; }
+    .qr-box { display: flex; align-items: center; gap: 16px; border: 1.5px solid #e5c158; background: #fffdf5; border-radius: 12px; padding: 12px 14px; margin-top: 14px; }
+    .qr-img { width: 116px; height: 116px; background: #fff; border-radius: 8px; padding: 4px; border: 1px solid #f3e2b3; object-fit: contain; }
   </style>
 </head>
 <body>
@@ -310,7 +310,7 @@ export function buildUtilityBillHtml(data: UtilityBillPrintData): string {
     <div class="qr-box">
       <img src="${qrUrl}" alt="VietQR" class="qr-img" />
       <div style="font-size:12px; line-height:1.55;">
-        <div style="font-weight:800; color:#0369a1; font-size:13px; margin-bottom:3px;">QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN THANH TOÁN</div>
+        <div style="font-weight:800; color:#92400e; font-size:13px; margin-bottom:3px;">QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN THANH TOÁN</div>
         <div>Ngân hàng: <strong>${esc(bankCode === "MB" ? "MB Bank" : bankCode === "TCB" ? "Techcombank" : bankCode)}</strong> • Số tài khoản: <strong>${esc(accountNo)}</strong></div>
         <div>Chủ tài khoản: <strong>${esc(accountName)}</strong></div>
         <div>Số tiền: <strong style="color:#047857; font-size:13.5px;">${formatVND(data.totalAmount)}</strong></div>
@@ -418,12 +418,12 @@ export function buildUtilityBillEmailHtml(data: UtilityBillPrintData, baseUrl = 
         })`;
 
   return `
-  <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:680px;margin:0 auto;background:#ffffff;border:2px solid #1e1b4b;border-radius:14px;padding:18px 20px;color:#0f172a;font-size:12.5px;line-height:1.45;">
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-bottom:2px solid #4f46e5;padding-bottom:10px;margin-bottom:14px;">
+  <div style="font-family:'Segoe UI',Arial,sans-serif;max-width:680px;margin:0 auto;background:#ffffff;border:2px solid #e5c97b;border-radius:14px;padding:18px 20px;color:#1f2937;font-size:12.5px;line-height:1.45;">
+    <table width="100%" cellpadding="0" cellspacing="0" style="border-bottom:2px solid #e5c158;padding-bottom:10px;margin-bottom:14px;">
       <tr>
         <td style="vertical-align:top;">
-          <div style="font-size:16px;font-weight:800;color:#1e1b4b;text-transform:uppercase;">HÓA ĐƠN TIỀN PHÒNG &amp; ĐIỆN NƯỚC HÀNG THÁNG</div>
-          <div style="font-size:12px;color:#475569;margin-top:3px;">Khu nhà: <strong>${esc(data.propertyName || data.roomLabel)}</strong> • Kỳ chốt: <strong>Tháng ${esc(data.monthKey)}</strong></div>
+          <div style="font-size:16px;font-weight:800;color:#78350f;text-transform:uppercase;">HÓA ĐƠN TIỀN PHÒNG &amp; ĐIỆN NƯỚC HÀNG THÁNG</div>
+          <div style="font-size:12px;color:#57534e;margin-top:3px;">Khu nhà: <strong>${esc(data.propertyName || data.roomLabel)}</strong> • Kỳ chốt: <strong>Tháng ${esc(data.monthKey)}</strong></div>
         </td>
         <td style="text-align:right;vertical-align:top;padding-left:10px;">
           ${statusBadge}
@@ -433,18 +433,18 @@ export function buildUtilityBillEmailHtml(data: UtilityBillPrintData, baseUrl = 
 
     <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:14px;">
       <tr>
-        <td width="49%" style="vertical-align:top;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;">
-          <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#4338ca;margin-bottom:4px;">THÔNG TIN PHÒNG &amp; TÒA NHÀ</div>
-          <div style="font-size:12px;color:#334155;margin-top:2px;">Phòng: <strong>${esc(roomSpecLine)}</strong></div>
-          ${addressLine ? `<div style="font-size:12px;color:#334155;margin-top:2px;">Địa chỉ: <strong>${esc(addressLine)}</strong></div>` : ""}
-          <div style="font-size:12px;color:#334155;margin-top:2px;">Khách thuê: <strong>${esc(data.tenantName || "Quý khách")}</strong>${data.tenantPhone ? ` (${esc(data.tenantPhone)})` : ""}</div>
+        <td width="49%" style="vertical-align:top;background:#fffdf7;border:1px solid #f3e2b3;border-radius:10px;padding:10px 12px;">
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#92400e;margin-bottom:4px;">THÔNG TIN PHÒNG &amp; TÒA NHÀ</div>
+          <div style="font-size:12px;color:#374151;margin-top:2px;">Phòng: <strong>${esc(roomSpecLine)}</strong></div>
+          ${addressLine ? `<div style="font-size:12px;color:#374151;margin-top:2px;">Địa chỉ: <strong>${esc(addressLine)}</strong></div>` : ""}
+          <div style="font-size:12px;color:#374151;margin-top:2px;">Khách thuê: <strong>${esc(data.tenantName || "Quý khách")}</strong>${data.tenantPhone ? ` (${esc(data.tenantPhone)})` : ""}</div>
         </td>
         <td width="2%"></td>
-        <td width="49%" style="vertical-align:top;background:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;">
-          <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#4338ca;margin-bottom:4px;">THÔNG TIN CHỦ TRỌ / QUẢN LÝ</div>
-          <div style="font-size:12px;color:#334155;margin-top:2px;">Chủ trọ: <strong>${esc(data.landlordName || "Nguyễn Duy An")}</strong></div>
-          <div style="font-size:12px;color:#334155;margin-top:2px;">Số điện thoại: <strong>${esc(data.landlordPhone || "0984843052")}</strong></div>
-          <div style="font-size:12px;color:#334155;margin-top:2px;">TK nhận thanh toán: <strong>${esc(bankLabel)} – ${esc(accountNo)}</strong></div>
+        <td width="49%" style="vertical-align:top;background:#fffdf7;border:1px solid #f3e2b3;border-radius:10px;padding:10px 12px;">
+          <div style="font-size:11px;font-weight:800;text-transform:uppercase;color:#92400e;margin-bottom:4px;">THÔNG TIN CHỦ TRỌ / QUẢN LÝ</div>
+          <div style="font-size:12px;color:#374151;margin-top:2px;">Chủ trọ: <strong>${esc(data.landlordName || "Nguyễn Duy An")}</strong></div>
+          <div style="font-size:12px;color:#374151;margin-top:2px;">Số điện thoại: <strong>${esc(data.landlordPhone || "0984843052")}</strong></div>
+          <div style="font-size:12px;color:#374151;margin-top:2px;">TK nhận thanh toán: <strong>${esc(bankLabel)} – ${esc(accountNo)}</strong></div>
         </td>
       </tr>
     </table>
@@ -452,55 +452,55 @@ export function buildUtilityBillEmailHtml(data: UtilityBillPrintData, baseUrl = 
     <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:10px 0;">
       <thead>
         <tr>
-          <th style="background:#1e1b4b;color:#e0f2fe;font-size:11.5px;font-weight:700;border:1px solid #cbd5e1;padding:8px 10px;text-align:left;">Khoản mục thanh toán</th>
-          <th style="background:#1e1b4b;color:#e0f2fe;font-size:11.5px;font-weight:700;border:1px solid #cbd5e1;padding:8px 10px;text-align:left;">Chỉ số Cũ → Mới &amp; Đơn giá</th>
-          <th style="background:#1e1b4b;color:#e0f2fe;font-size:11.5px;font-weight:700;border:1px solid #cbd5e1;padding:8px 10px;text-align:right;">Thành tiền</th>
+          <th style="background:#fef3c7;color:#78350f;font-size:11.5px;font-weight:800;border:1px solid #e7d9b4;padding:8px 10px;text-align:left;">Khoản mục thanh toán</th>
+          <th style="background:#fef3c7;color:#78350f;font-size:11.5px;font-weight:800;border:1px solid #e7d9b4;padding:8px 10px;text-align:left;">Chỉ số Cũ → Mới &amp; Đơn giá</th>
+          <th style="background:#fef3c7;color:#78350f;font-size:11.5px;font-weight:800;border:1px solid #e7d9b4;padding:8px 10px;text-align:right;">Thành tiền</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">1. Tiền thuê phòng (${esc(data.monthKey)})</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">Theo hợp đồng thuê phòng</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(data.roomRent)}</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">1. Tiền thuê phòng (${esc(data.monthKey)})</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">Theo hợp đồng thuê phòng</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(data.roomRent)}</td>
         </tr>
         <tr>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">2. Tiền điện sinh hoạt</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">Chỉ số cũ: <strong>${data.oldElectric}</strong> → Chỉ số mới: <strong>${data.newElectric}</strong> (${elecDiff} kWh × ${formatVND(data.electricRate)}/kWh)</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(elecCost)}</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">2. Tiền điện sinh hoạt</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">Chỉ số cũ: <strong>${data.oldElectric}</strong> → Chỉ số mới: <strong>${data.newElectric}</strong> (${elecDiff} kWh × ${formatVND(data.electricRate)}/kWh)</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(elecCost)}</td>
         </tr>
         <tr>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">3. Tiền nước sinh hoạt</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">${waterDetailHtml}</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(waterCost)}</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">3. Tiền nước sinh hoạt</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">${waterDetailHtml}</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(waterCost)}</td>
         </tr>
         <tr>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">4. Phí dịch vụ chung (Rác, Wifi, Vệ sinh...)</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">Trọn gói hàng tháng</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(data.serviceFee)}</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">4. Phí dịch vụ chung (Rác, Wifi, Vệ sinh...)</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">Trọn gói hàng tháng</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(data.serviceFee)}</td>
         </tr>
         ${
           (data.parkingFee ?? 0) > 0 || (data.vehicleCount ?? 0) > 0
             ? `<tr>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">5. Tiền giữ xe</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">${data.vehicleCount ?? 0} xe × 100.000 đ/xe</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(data.parkingFee ?? (data.vehicleCount ?? 0) * 100000)}</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">5. Tiền giữ xe</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">${data.vehicleCount ?? 0} xe × 100.000 đ/xe</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(data.parkingFee ?? (data.vehicleCount ?? 0) * 100000)}</td>
         </tr>`
             : ""
         }
         ${
           (data.extraFee ?? 0) > 0
             ? `<tr>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">6. Chi phí phát sinh</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;">${data.note ? esc(data.note) : "Chi phí phát sinh khác"}</td>
-          <td style="border:1px solid #cbd5e1;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(data.extraFee ?? 0)}</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">6. Chi phí phát sinh</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;">${data.note ? esc(data.note) : "Chi phí phát sinh khác"}</td>
+          <td style="border:1px solid #e7d9b4;padding:8px 10px;text-align:right;font-weight:700;">${formatVND(data.extraFee ?? 0)}</td>
         </tr>`
             : ""
         }
         <tr>
-          <td colspan="2" style="background:${data.isPaid ? "#ecfdf5" : "#eef2ff"};font-size:14px;font-weight:800;color:${data.isPaid ? "#065f46" : "#312e81"};border:1px solid #cbd5e1;border-top:2px solid ${data.isPaid ? "#10b981" : "#4f46e5"};padding:9px 10px;">
+          <td colspan="2" style="background:${data.isPaid ? "#ecfdf5" : "#fffbeb"};font-size:14px;font-weight:800;color:${data.isPaid ? "#065f46" : "#78350f"};border:1px solid #e7d9b4;border-top:2px solid ${data.isPaid ? "#10b981" : "#e5c158"};padding:9px 10px;">
             ${data.isPaid ? "TỔNG CỘNG ĐÃ THANH TOÁN" : "TỔNG CỘNG CẦN THANH TOÁN"}
           </td>
-          <td style="background:${data.isPaid ? "#ecfdf5" : "#eef2ff"};font-size:14px;font-weight:800;color:${data.isPaid ? "#065f46" : "#312e81"};border:1px solid #cbd5e1;border-top:2px solid ${data.isPaid ? "#10b981" : "#4f46e5"};padding:9px 10px;text-align:right;">
+          <td style="background:${data.isPaid ? "#ecfdf5" : "#fffbeb"};font-size:14px;font-weight:800;color:${data.isPaid ? "#065f46" : "#78350f"};border:1px solid #e7d9b4;border-top:2px solid ${data.isPaid ? "#10b981" : "#e5c158"};padding:9px 10px;text-align:right;">
             ${formatVND(data.totalAmount)}
           </td>
         </tr>
@@ -511,19 +511,19 @@ export function buildUtilityBillEmailHtml(data: UtilityBillPrintData, baseUrl = 
 
     ${
       oldElecSrc || newElecSrc || oldWaterSrc || newWaterSrc
-        ? `<div style="margin-top:12px;border:1px solid #cbd5e1;border-radius:12px;padding:10px;background:#f8fafc;">
-      <div style="font-size:11.5px;font-weight:800;color:#0f172a;text-transform:uppercase;margin-bottom:8px;">HÌNH ẢNH CHỤP ĐỒNG HỒ ĐỐI CHIẾU THỰC TẾ</div>
+        ? `<div style="margin-top:12px;border:1px solid #f3e2b3;border-radius:12px;padding:10px;background:#fffdf7;">
+      <div style="font-size:11.5px;font-weight:800;color:#78350f;text-transform:uppercase;margin-bottom:8px;">HÌNH ẢNH CHỤP ĐỒNG HỒ ĐỐI CHIẾU THỰC TẾ</div>
       <table width="100%" cellpadding="4" cellspacing="0">
         ${
           oldElecSrc || newElecSrc
             ? `<tr>
-          <td width="50%" style="text-align:center;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:6px;vertical-align:top;">
-            <div style="font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">⚡ Đồng hồ Điện — CŨ: ${data.oldElectric} kWh</div>
-            ${oldElecSrc ? `<img src="${esc(oldElecSrc)}" alt="Điện cũ" style="max-width:100%;max-height:150px;border-radius:6px;" />` : `<div style="font-size:11px;color:#94a3b8;padding:18px 0;">Chưa đính kèm</div>`}
+          <td width="50%" style="text-align:center;background:#fff;border:1px solid #f3e2b3;border-radius:8px;padding:6px;vertical-align:top;">
+            <div style="font-size:11px;font-weight:700;color:#44403c;margin-bottom:4px;">⚡ Đồng hồ Điện — CŨ: ${data.oldElectric} kWh</div>
+            ${oldElecSrc ? `<img src="${esc(oldElecSrc)}" alt="Điện cũ" style="max-width:100%;max-height:150px;border-radius:6px;" />` : `<div style="font-size:11px;color:#a8a29e;padding:18px 0;">Chưa đính kèm</div>`}
           </td>
-          <td width="50%" style="text-align:center;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:6px;vertical-align:top;">
-            <div style="font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">⚡ Đồng hồ Điện — MỚI: ${data.newElectric} kWh</div>
-            ${newElecSrc ? `<img src="${esc(newElecSrc)}" alt="Điện mới" style="max-width:100%;max-height:150px;border-radius:6px;" />` : `<div style="font-size:11px;color:#94a3b8;padding:18px 0;">Chưa đính kèm</div>`}
+          <td width="50%" style="text-align:center;background:#fff;border:1px solid #f3e2b3;border-radius:8px;padding:6px;vertical-align:top;">
+            <div style="font-size:11px;font-weight:700;color:#44403c;margin-bottom:4px;">⚡ Đồng hồ Điện — MỚI: ${data.newElectric} kWh</div>
+            ${newElecSrc ? `<img src="${esc(newElecSrc)}" alt="Điện mới" style="max-width:100%;max-height:150px;border-radius:6px;" />` : `<div style="font-size:11px;color:#a8a29e;padding:18px 0;">Chưa đính kèm</div>`}
           </td>
         </tr>`
             : ""
@@ -531,13 +531,13 @@ export function buildUtilityBillEmailHtml(data: UtilityBillPrintData, baseUrl = 
         ${
           oldWaterSrc || newWaterSrc
             ? `<tr>
-          <td width="50%" style="text-align:center;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:6px;vertical-align:top;">
-            <div style="font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">💧 Đồng hồ Nước — CŨ: ${data.oldWater} m³</div>
-            ${oldWaterSrc ? `<img src="${esc(oldWaterSrc)}" alt="Nước cũ" style="max-width:100%;max-height:150px;border-radius:6px;" />` : `<div style="font-size:11px;color:#94a3b8;padding:18px 0;">Chưa đính kèm</div>`}
+          <td width="50%" style="text-align:center;background:#fff;border:1px solid #f3e2b3;border-radius:8px;padding:6px;vertical-align:top;">
+            <div style="font-size:11px;font-weight:700;color:#44403c;margin-bottom:4px;">💧 Đồng hồ Nước — CŨ: ${data.oldWater} m³</div>
+            ${oldWaterSrc ? `<img src="${esc(oldWaterSrc)}" alt="Nước cũ" style="max-width:100%;max-height:150px;border-radius:6px;" />` : `<div style="font-size:11px;color:#a8a29e;padding:18px 0;">Chưa đính kèm</div>`}
           </td>
-          <td width="50%" style="text-align:center;background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:6px;vertical-align:top;">
-            <div style="font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">💧 Đồng hồ Nước — MỚI: ${data.newWater} m³</div>
-            ${newWaterSrc ? `<img src="${esc(newWaterSrc)}" alt="Nước mới" style="max-width:100%;max-height:150px;border-radius:6px;" />` : `<div style="font-size:11px;color:#94a3b8;padding:18px 0;">Chưa đính kèm</div>`}
+          <td width="50%" style="text-align:center;background:#fff;border:1px solid #f3e2b3;border-radius:8px;padding:6px;vertical-align:top;">
+            <div style="font-size:11px;font-weight:700;color:#44403c;margin-bottom:4px;">💧 Đồng hồ Nước — MỚI: ${data.newWater} m³</div>
+            ${newWaterSrc ? `<img src="${esc(newWaterSrc)}" alt="Nước mới" style="max-width:100%;max-height:150px;border-radius:6px;" />` : `<div style="font-size:11px;color:#a8a29e;padding:18px 0;">Chưa đính kèm</div>`}
           </td>
         </tr>`
             : ""
@@ -555,13 +555,13 @@ export function buildUtilityBillEmailHtml(data: UtilityBillPrintData, baseUrl = 
         Chủ trọ <strong>${esc(data.landlordName || "Nguyễn Duy An")}</strong> đã xác nhận nhận đủ <strong>${formatVND(data.totalAmount)}</strong> cho kỳ tháng <strong>${esc(data.monthKey)}</strong>. Cảm ơn quý khách!
       </div>
     </div>`
-        : `<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;border:1.5px solid #0284c7;background:#f0f9ff;border-radius:12px;padding:12px;">
+        : `<table width="100%" cellpadding="0" cellspacing="0" style="margin-top:14px;border:1.5px solid #e5c158;background:#fffdf5;border-radius:12px;padding:12px;">
       <tr>
         <td width="124" style="vertical-align:middle;text-align:center;">
-          <img src="${qrUrl}" alt="VietQR" style="width:110px;height:110px;background:#fff;border-radius:8px;padding:4px;border:1px solid #bae6fd;" />
+          <img src="${qrUrl}" alt="VietQR" style="width:110px;height:110px;background:#fff;border-radius:8px;padding:4px;border:1px solid #f3e2b3;" />
         </td>
         <td style="vertical-align:middle;padding-left:12px;font-size:12px;line-height:1.55;">
-          <div style="font-weight:800;color:#0369a1;font-size:13px;margin-bottom:3px;">QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN THANH TOÁN</div>
+          <div style="font-weight:800;color:#92400e;font-size:13px;margin-bottom:3px;">QUÉT MÃ VIETQR ĐỂ CHUYỂN KHOẢN THANH TOÁN</div>
           <div>Ngân hàng: <strong>${esc(bankLabel)}</strong> • Số tài khoản: <strong>${esc(accountNo)}</strong></div>
           <div>Chủ tài khoản: <strong>${esc(accountName)}</strong></div>
           <div>Số tiền: <strong style="color:#047857;font-size:13.5px;">${formatVND(data.totalAmount)}</strong></div>

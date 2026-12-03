@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { hasPermission, requirePermission } from "@/lib/permissionsServer";
 import { getKvJsonWithFallback, setKvJson } from "@/lib/dbStore";
+import { findDuplicateRoom } from "@/lib/roomUtils";
 
 interface RoomViewingRecord {
   id: string;
@@ -244,10 +245,22 @@ export async function POST(request: Request) {
       }
     }
 
+    const roomNumber = String(body.roomNumber || "").trim();
+    if (!roomNumber) {
+      return NextResponse.json({ error: "Vui lòng nhập số phòng" }, { status: 400 });
+    }
+    const dup = await findDuplicateRoom(targetPropertyId, roomNumber);
+    if (dup) {
+      return NextResponse.json(
+        { error: `Phòng "${dup.roomNumber}" đã tồn tại trong khu nhà này. Vui lòng kiểm tra lại.` },
+        { status: 409 }
+      );
+    }
+
     const room = await prisma.room.create({
       data: {
         propertyId: targetPropertyId,
-        roomNumber: body.roomNumber,
+        roomNumber,
         roomType: body.roomType || "PHONG_TRO",
         floor: Number(body.floor) || 1,
         area: Number(body.area) || 25,
